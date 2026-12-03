@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Report Conta Revolut</title>
+<meta name="theme-color" content="#0f7b4f">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Report Revolut">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="lock" class="lock">
+  <img src="icons/icon-192.png" width="88" height="88" alt="" class="logo">
+  <h1>Report Conta Revolut</h1>
+  <p class="sub">Relatório da conta Revolut, só para vocês.</p>
+  <form id="f" autocomplete="off">
+    <input id="pw" type="password" placeholder="Palavra-passe" autocomplete="current-password" required aria-label="Palavra-passe">
+    <button id="go" type="submit">Abrir</button>
+  </form>
+  <p id="err" class="err" role="alert" hidden></p>
+</main>
+<div id="app" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

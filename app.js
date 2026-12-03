@@ -1,0 +1,112 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const NB = '\u00A0';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const eur = (n) => { const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
+const eur0 = (n) => (n < 0 ? '−' : '') + Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, NB) + NB + '€';
+const sgn = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + eur(Math.abs(n));
+const pct = (n) => n.toFixed(1).replace('.', ',') + '%';
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+const r2 = (n) => Math.round(n * 100) / 100;
+const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+async function decrypt(pw, j) {
+  const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(j.salt), iterations: j.iter, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(j.iv) }, key, b64(j.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+// ---------- gráficos SVG ----------
+function stackedColumns(labels, series, colors) {
+  const W = 340, H = 200, pl = 8, pr = 8, pt = 22, pb = 24;
+  const tot = labels.map((_, i) => sum(series.map((s) => s[i])));
+  const max = Math.max(...tot) * 1.05, bw = (W - pl - pr) / labels.length;
+  let o = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto por mês">`;
+  labels.forEach((l, i) => {
+    let y = H - pb; const x = pl + i * bw + bw * .15, w = bw * .7;
+    series.forEach((s, k) => { const h = (s[i] / max) * (H - pt - pb); if (h > 0) { y -= h; o += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${colors[k]}"/>`; } });
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="#1c2b24">${Math.round(tot[i] / 100) / 10}k</text>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="#66756d">${esc(l)}</text>`;
+  });
+  return o + '</svg>';
+}
+function columns(labels, vals, hi) {
+  const W = 340, H = 180, pt = 22, pb = 24, bw = W / labels.length, max = Math.max(...vals) * 1.05;
+  let o = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto por dia da semana">`;
+  labels.forEach((l, i) => {
+    const h = vals[i] / max * (H - pt - pb), x = i * bw + bw * .15, w = bw * .7, y = H - pb - h;
+    o += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${i === hi ? '#0f7b4f' : '#8fcfb2'}"/>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="#1c2b24">${Math.round(vals[i]).toLocaleString('pt-PT')}</text>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="#66756d">${esc(l.slice(0, 3))}</text>`;
+  });
+  return o + '</svg>';
+}
+function hbars(rows, total) {
+  const max = Math.max(...rows.map((r) => r[1]));
+  return rows.map((r) => `<div class="bar"><span>${esc(r[0])}</span><em>${eur(r[1])} · ${pct(r[1] / total * 100)}</em><div class="t"><div style="width:${(r[1] / max * 100).toFixed(1)}%"></div></div></div>`).join('');
+}
+function heat(rowL, colL, vals, max) {
+  let o = `<div class="tw"><div class="heat" style="grid-template-columns:110px repeat(${colL.length},1fr)"><div class="h"></div>` + colL.map((c) => `<div class="h">${esc(c)}</div>`).join('');
+  rowL.forEach((r, i) => {
+    o += `<div class="r">${esc(r)}</div>`;
+    vals[i].forEach((v) => { const a = Math.min(1, v / max); o += `<div style="background:rgba(15,123,79,${(0.06 + a * .85).toFixed(2)});color:${a > .55 ? '#fff' : '#1c2b24'}">${v || ''}</div>`; });
+  });
+  return o + '</div></div>';
+}
+function table(cols, rows, align) {
+  return `<div class="tw"><table><thead><tr>${cols.map((c, i) => `<th class="${align[i] === 'n' ? 'n' : ''}">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => (c && c.html !== undefined ? `<td class="${align[i] === 'n' ? 'n' : ''}">${c.html}</td>` : `<td class="${(align[i] === 'n' ? 'n ' : '') + (align[i] === 'w' ? 'w' : '')}">${esc(c)}</td>`)).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+function render(D) {
+  const M = D.months, n = M.length;
+  const spend = M.map((_, i) => D.spendEx[i] + D.credit[i]);
+  const totAll = sum(spend), credTot = sum(D.credit), credM = M[D.credit.findIndex((v) => v > 0)] || '', savNet = D.savDep.map((d, i) => r2(d - D.savWd[i])), totSav = r2(sum(savNet)), pos = savNet.filter((v) => v > 0).length;
+  const posNames = M.filter((_, i) => savNet[i] > 0).join(', ');
+  const S = [
+    ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'],
+    ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ['poupanca', 'Poupança'], ['notas', 'Notas']];
+  let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><button id="out">Sair</button></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav></header>`;
+  h += `<section id="resumo"><h2>O essencial</h2><div class="metrics">
+   <div class="m"><b>${eur(totAll)}</b><span>Gasto total</span><i>inclui o crédito auto de junho</i></div>
+   <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${eur(credTot)}${credM ? ' em ' + credM.toLowerCase() : ''}</i></div>
+   <div class="m"><b>${eur(D.totalEx / n)}</b><span>Média por mês</span><i>sem o crédito, ${n} meses</i></div>
+   <div class="m"><b>${sgn(totSav)}</b><span>Poupança: líquido</span><i>reforçada em ${pos} de ${n} meses</i></div></div>
+   <div class="card"><ul class="ins">${D.insights.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section>`;
+  h += `<section id="meses"><h2>Mês a mês</h2><div class="card">${stackedColumns(M, [D.spendEx, D.credit], ['#0f7b4f', '#f59e0b'])}<div class="legend"><span><i style="background:#0f7b4f"></i>Gasto do mês</span><span><i style="background:#f59e0b"></i>Crédito auto</span></div></div>
+   <div class="card">${table(['Mês', 'Gasto', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', 'n', 'n'])}</div>
+   <p class="note">${esc(D.creditNote)} “Recebido” = transferências de outras pessoas; “Carreg.” = carregamentos próprios.</p></section>`;
+  h += `<section id="categorias"><h2>Para onde vai o dinheiro</h2><div class="card">${hbars(D.cats, D.totalEx)}</div>
+   <div class="card">${table(['Categoria', 'Total', 'Pag.', '%'], D.cats.map((c) => [c[0], eur(c[1]), String(c[2]), pct(c[1] / D.totalEx * 100)]), ['w', 'n', 'n', 'n'])}</div>
+   <p class="note">Percentagens sobre ${eur(D.totalEx)}, sem a liquidação do crédito. Euros por mês:</p><div class="card">${heat(D.heatRows, M, D.heatVals, 800)}</div></section>`;
+  h += `<section id="comerciantes"><h2>Comerciantes e maiores pagamentos</h2><div class="card">${table(['Comerciante', 'Total', 'Nº', 'Média'], D.merchants.map((m) => [m[0], eur(m[1]), String(m[2]), eur(m[1] / m[2])]), ['w', 'n', 'n', 'n'])}</div>
+   <div class="card">${table(['Data', 'Pagamento', 'Valor'], D.biggest.map((b) => [b[0], b[1] + ' · ' + b[2], eur(b[3])]), ['', 'w', 'n'])}</div></section>`;
+  h += `<section id="quando"><h2>Quando gasto</h2><div class="card">${columns(D.weekdays, D.wdSpend, 5)}</div>
+   <div class="card">${table(['Dia', 'Cartão', 'Compras', 'Média'], D.weekdays.map((d, i) => [d, eur(D.wdSpend[i]), String(D.wdN[i]), eur(D.wdSpend[i] / D.wdN[i])]), ['', 'n', 'n', 'n'])}</div>
+   <p class="note">Pagamentos com cartão por dia da semana, por mês:</p><div class="card">${heat(D.weekdays.map((d) => d.slice(0, 3)), M, D.wdHeat, 600)}</div>
+   <div class="card">${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}</div>
+   <p class="note">A primeira semana pesa mais (renda, mensalidades e contas). Os extratos não trazem hora, por isso não há análise por hora do dia.</p></section>`;
+  h += `<section id="recorrentes"><h2>Pagamentos recorrentes</h2><div class="card">${table(['Pagamento', 'Valor típico', 'Meses', 'Total'], D.recurring, ['w', 'n', 'n', 'n'])}</div></section>`;
+  h += `<section id="poupanca"><h2>Poupança</h2><div class="card">${stackedColumns(M, [savNet.map((v) => Math.max(v, 0)), savNet.map((v) => Math.max(-v, 0))], ['#0f7b4f', '#c2410c'])}<div class="legend"><span><i style="background:#0f7b4f"></i>Reforçou</span><span><i style="background:#c2410c"></i>Retirou mais do que depositou</span></div></div>
+   <div class="card">${table(['Mês', 'Reforçou?', 'Líquido', 'Depósitos', 'Levant.', 'Saldo'], M.map((m, i) => [m, { html: savNet[i] > 0 ? '<span class="yes">Sim</span>' : '<span class="no">Não</span>' }, sgn(savNet[i]), eur(D.savDep[i]), eur(D.savWd[i]), eur(D.savBal[i])]), ['', '', 'n', 'n', 'n', 'n'])}</div>
+   <p class="note"><b>Resultado:</b> líquido de ${sgn(totSav)} em ${n} meses, com reforço em ${pos} (${esc(posNames)}).</p><p class="note">${esc(D.savNote)}</p></section>`;
+  h += `<section id="notas"><h2>Notas sobre os dados</h2><div class="card"><ul class="ins">${D.notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section><footer>Dados cifrados no dispositivo. Esta app não envia nada para fora.</footer>`;
+  const app = $('app'); app.innerHTML = h; app.hidden = false; $('lock').hidden = true;
+  $('out').onclick = () => location.reload();
+  const links = [...document.querySelectorAll('#nav a')], secs = S.map((s) => $(s[0]));
+  addEventListener('scroll', () => { let k = 0; secs.forEach((s, i) => { if (s.getBoundingClientRect().top < 140) k = i; }); links.forEach((a, i) => a.classList.toggle('on', i === k)); }, { passive: true });
+}
+
+$('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = $('go'), er = $('err'); b.disabled = true; b.textContent = 'A abrir…'; er.hidden = true;
+  try {
+    const res = await fetch('data.enc.json'); if (!res.ok) throw new Error('net');
+    const j = await res.json();
+    let D;
+    try { D = await decrypt($('pw').value, j); } catch (x) { er.textContent = 'Palavra-passe errada.'; er.hidden = false; return; }
+    $('pw').value = ''; render(D);
+  } catch (x) { er.textContent = 'Não consegui carregar os dados. Tenta de novo.'; er.hidden = false; }
+  finally { b.disabled = false; b.textContent = 'Abrir'; }
+});
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
