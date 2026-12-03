@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Report Conta Revolut</title>
 <meta name="theme-color" content="#0f7b4f">
+<script>
+(function(){
+  var t;
+  try { t = localStorage.getItem('theme'); } catch (e) {}
+  if (t !== 'light' && t !== 'dark')
+    t = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', t);
+  document.documentElement.style.colorScheme = t;
+  var m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', t === 'dark' ? '#10241b' : '#0f7b4f');
+})();
+</script>
 <meta name="robots" content="noindex,nofollow">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -17,6 +29,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<button type="button" class="theme-btn lock-theme" data-theme-toggle aria-label="Mudar tema"></button>
 <main id="lock" class="lock">
   <img src="icons/icon-192.png" width="88" height="88" alt="" class="logo">
   <h1>Report Conta Revolut</h1>

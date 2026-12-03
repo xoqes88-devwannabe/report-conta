@@ -26,8 +26,8 @@ function stackedColumns(labels, series, colors) {
   labels.forEach((l, i) => {
     let y = H - pb; const x = pl + i * bw + bw * .15, w = bw * .7;
     series.forEach((s, k) => { const h = (s[i] / max) * (H - pt - pb); if (h > 0) { y -= h; o += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${colors[k]}"/>`; } });
-    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="#1c2b24">${Math.round(tot[i] / 100) / 10}k</text>`;
-    o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="#66756d">${esc(l)}</text>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="var(--ink)">${Math.round(tot[i] / 100) / 10}k</text>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="var(--mut)">${esc(l)}</text>`;
   });
   return o + '</svg>';
 }
@@ -36,9 +36,9 @@ function columns(labels, vals, hi) {
   let o = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto por dia da semana">`;
   labels.forEach((l, i) => {
     const h = vals[i] / max * (H - pt - pb), x = i * bw + bw * .15, w = bw * .7, y = H - pb - h;
-    o += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${i === hi ? '#0f7b4f' : '#8fcfb2'}"/>`;
-    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="#1c2b24">${Math.round(vals[i]).toLocaleString('pt-PT')}</text>`;
-    o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="#66756d">${esc(l.slice(0, 3))}</text>`;
+    o += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${i === hi ? 'var(--g)' : 'var(--bar-alt)'}"/>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="var(--ink)">${Math.round(vals[i]).toLocaleString('pt-PT')}</text>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="var(--mut)">${esc(l.slice(0, 3))}</text>`;
   });
   return o + '</svg>';
 }
@@ -50,7 +50,7 @@ function heat(rowL, colL, vals, max) {
   let o = `<div class="tw"><div class="heat" style="grid-template-columns:110px repeat(${colL.length},1fr)"><div class="h"></div>` + colL.map((c) => `<div class="h">${esc(c)}</div>`).join('');
   rowL.forEach((r, i) => {
     o += `<div class="r">${esc(r)}</div>`;
-    vals[i].forEach((v) => { const a = Math.min(1, v / max); o += `<div style="background:rgba(15,123,79,${(0.06 + a * .85).toFixed(2)});color:${a > .55 ? '#fff' : '#1c2b24'}">${v || ''}</div>`; });
+    vals[i].forEach((v) => { const a = Math.min(1, v / max); o += `<div style="background:rgba(var(--heat-rgb),${(0.08 + a * .82).toFixed(2)});color:${a > .55 ? 'var(--heat-hi)' : 'var(--ink)'}">${v || ''}</div>`; });
   });
   return o + '</div></div>';
 }
@@ -66,14 +66,14 @@ function render(D) {
   const S = [
     ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'],
     ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ['poupanca', 'Poupança'], ['notas', 'Notas']];
-  let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><button id="out">Sair</button></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav></header>`;
+  let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button id="out">Sair</button></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav></header>`;
   h += `<section id="resumo"><h2>O essencial</h2><div class="metrics">
    <div class="m"><b>${eur(totAll)}</b><span>Gasto total</span><i>inclui o crédito auto de junho</i></div>
    <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${eur(credTot)}${credM ? ' em ' + credM.toLowerCase() : ''}</i></div>
    <div class="m"><b>${eur(D.totalEx / n)}</b><span>Média por mês</span><i>sem o crédito, ${n} meses</i></div>
    <div class="m"><b>${sgn(totSav)}</b><span>Poupança: líquido</span><i>reforçada em ${pos} de ${n} meses</i></div></div>
    <div class="card"><ul class="ins">${D.insights.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section>`;
-  h += `<section id="meses"><h2>Mês a mês</h2><div class="card">${stackedColumns(M, [D.spendEx, D.credit], ['#0f7b4f', '#f59e0b'])}<div class="legend"><span><i style="background:#0f7b4f"></i>Gasto do mês</span><span><i style="background:#f59e0b"></i>Crédito auto</span></div></div>
+  h += `<section id="meses"><h2>Mês a mês</h2><div class="card">${stackedColumns(M, [D.spendEx, D.credit], ['var(--g)', 'var(--credit)'])}<div class="legend"><span><i style="background:var(--g)"></i>Gasto do mês</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div></div>
    <div class="card">${table(['Mês', 'Gasto', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', 'n', 'n'])}</div>
    <p class="note">${esc(D.creditNote)} “Recebido” = transferências de outras pessoas; “Carreg.” = carregamentos próprios.</p></section>`;
   h += `<section id="categorias"><h2>Para onde vai o dinheiro</h2><div class="card">${hbars(D.cats, D.totalEx)}</div>
@@ -87,11 +87,13 @@ function render(D) {
    <div class="card">${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}</div>
    <p class="note">A primeira semana pesa mais (renda, mensalidades e contas). Os extratos não trazem hora, por isso não há análise por hora do dia.</p></section>`;
   h += `<section id="recorrentes"><h2>Pagamentos recorrentes</h2><div class="card">${table(['Pagamento', 'Valor típico', 'Meses', 'Total'], D.recurring, ['w', 'n', 'n', 'n'])}</div></section>`;
-  h += `<section id="poupanca"><h2>Poupança</h2><div class="card">${stackedColumns(M, [savNet.map((v) => Math.max(v, 0)), savNet.map((v) => Math.max(-v, 0))], ['#0f7b4f', '#c2410c'])}<div class="legend"><span><i style="background:#0f7b4f"></i>Reforçou</span><span><i style="background:#c2410c"></i>Retirou mais do que depositou</span></div></div>
+  h += `<section id="poupanca"><h2>Poupança</h2><div class="card">${stackedColumns(M, [savNet.map((v) => Math.max(v, 0)), savNet.map((v) => Math.max(-v, 0))], ['var(--g)', 'var(--warn)'])}<div class="legend"><span><i style="background:var(--g)"></i>Reforçou</span><span><i style="background:var(--warn)"></i>Retirou mais do que depositou</span></div></div>
    <div class="card">${table(['Mês', 'Reforçou?', 'Líquido', 'Depósitos', 'Levant.', 'Saldo'], M.map((m, i) => [m, { html: savNet[i] > 0 ? '<span class="yes">Sim</span>' : '<span class="no">Não</span>' }, sgn(savNet[i]), eur(D.savDep[i]), eur(D.savWd[i]), eur(D.savBal[i])]), ['', '', 'n', 'n', 'n', 'n'])}</div>
    <p class="note"><b>Resultado:</b> líquido de ${sgn(totSav)} em ${n} meses, com reforço em ${pos} (${esc(posNames)}).</p><p class="note">${esc(D.savNote)}</p></section>`;
   h += `<section id="notas"><h2>Notas sobre os dados</h2><div class="card"><ul class="ins">${D.notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section><footer>Dados cifrados no dispositivo. Esta app não envia nada para fora.</footer>`;
   const app = $('app'); app.innerHTML = h; app.hidden = false; $('lock').hidden = true;
+  document.body.classList.add('is-open');
+  syncThemeButtons();
   $('out').onclick = () => location.reload();
   const links = [...document.querySelectorAll('#nav a')], secs = S.map((s) => $(s[0]));
   addEventListener('scroll', () => { let k = 0; secs.forEach((s, i) => { if (s.getBoundingClientRect().top < 140) k = i; }); links.forEach((a, i) => a.classList.toggle('on', i === k)); }, { passive: true });
@@ -109,4 +111,35 @@ $('f').addEventListener('submit', async (e) => {
   } catch (x) { er.textContent = 'Não consegui carregar os dados. Tenta de novo.'; er.hidden = false; }
   finally { b.disabled = false; b.textContent = 'Abrir'; }
 });
+
+const THEME_KEY = 'theme';
+const THEME_META = { light: '#0f7b4f', dark: '#10241b' };
+const ICON_SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></g></svg>';
+const ICON_MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 14.3A8.4 8.4 0 1 1 9.7 3 7 7 0 0 0 21 14.3z"/></svg>';
+function currentTheme(){ return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
+function applyTheme(t, persist){
+  document.documentElement.setAttribute('data-theme', t);
+  document.documentElement.style.colorScheme = t;
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', THEME_META[t]);
+  if (persist) { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} }
+  syncThemeButtons();
+}
+function syncThemeButtons(){
+  const dark = currentTheme() === 'dark';
+  document.querySelectorAll('[data-theme-toggle]').forEach((b) => {
+    b.setAttribute('aria-label', dark ? 'Mudar para tema claro' : 'Mudar para tema escuro');
+    b.setAttribute('title', dark ? 'Tema claro' : 'Tema escuro');
+    b.innerHTML = dark ? ICON_SUN : ICON_MOON;
+  });
+}
+function toggleTheme(){ applyTheme(currentTheme() === 'dark' ? 'light' : 'dark', true); }
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-theme-toggle]'); if (b) toggleTheme(); });
+try {
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+    if (!localStorage.getItem(THEME_KEY)) applyTheme(e.matches ? 'dark' : 'light', false);
+  });
+} catch (e) {}
+syncThemeButtons();
+
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
