@@ -18,27 +18,38 @@ async function decrypt(pw, j) {
 }
 
 // ---------- gráficos SVG ----------
-function stackedColumns(labels, series, colors) {
+function stackedColumns(labels, series, colors, opt = {}) {
   const W = 340, H = 200, pl = 8, pr = 8, pt = 22, pb = 24;
   const tot = labels.map((_, i) => sum(series.map((s) => s[i])));
   const max = Math.max(...tot) * 1.05, bw = (W - pl - pr) / labels.length;
-  let o = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto por mês">`;
+  const names = opt.names || [], fmt = opt.format || eur, gid = opt.id || 'c';
+  let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
   labels.forEach((l, i) => {
-    let y = H - pb; const x = pl + i * bw + bw * .15, w = bw * .7;
-    series.forEach((s, k) => { const h = (s[i] / max) * (H - pt - pb); if (h > 0) { y -= h; o += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${colors[k]}"/>`; } });
+    let y = H - pb; const x = pl + i * bw + bw * .15, w = bw * .7, g = gid + '-' + i;
+    series.forEach((s, k) => { const h = (s[i] / max) * (H - pt - pb); if (h > 0) { y -= h; o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${colors[k]}"/>`; } });
     o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="var(--ink)">${Math.round(tot[i] / 100) / 10}k</text>`;
     o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="var(--mut)">${esc(l)}</text>`;
+    const rows = [];
+    if (opt.signed) {
+      const v = opt.signed[i], name = v > 0 ? (names[0] || 'Reforçou') : v < 0 ? (names[1] || 'Retirou') : 'Líquido';
+      rows.push(name + '::' + sgn(v));
+    } else {
+      series.forEach((s, k) => { if (s[i] > 0) rows.push((names[k] || 'Valor') + '::' + fmt(s[i])); });
+      if (series.filter((s) => s[i] > 0).length > 1) rows.push('Total::' + fmt(tot[i]));
+    }
+    o += `<rect class="c-hit" data-g="${g}" data-title="${esc(l)}" data-rows="${esc(rows.join('||'))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + rows.join(', ').replace(/::/g, ' '))}" x="${(pl + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
   });
   return o + '</svg>';
 }
-function columns(labels, vals, hi) {
-  const W = 340, H = 180, pt = 22, pb = 24, bw = W / labels.length, max = Math.max(...vals) * 1.05;
-  let o = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto por dia da semana">`;
+function columns(labels, vals, hi, opt = {}) {
+  const W = 340, H = 180, pt = 22, pb = 24, bw = W / labels.length, max = Math.max(...vals) * 1.05, gid = (opt.id || 'd');
+  let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
   labels.forEach((l, i) => {
-    const h = vals[i] / max * (H - pt - pb), x = i * bw + bw * .15, w = bw * .7, y = H - pb - h;
-    o += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${i === hi ? 'var(--g)' : 'var(--bar-alt)'}"/>`;
+    const h = vals[i] / max * (H - pt - pb), x = i * bw + bw * .15, w = bw * .7, y = H - pb - h, g = gid + '-' + i;
+    o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${i === hi ? 'var(--g)' : 'var(--bar-alt)'}"/>`;
     o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="var(--ink)">${Math.round(vals[i]).toLocaleString('pt-PT')}</text>`;
     o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="var(--mut)">${esc(l.slice(0, 3))}</text>`;
+    o += `<rect class="c-hit" data-g="${g}" data-title="${esc(l)}" data-rows="Cartão::${esc(eur(vals[i]))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + eur(vals[i]))}" x="${(i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
   });
   return o + '</svg>';
 }
@@ -73,7 +84,7 @@ function render(D) {
    <div class="m"><b>${eur(D.totalEx / n)}</b><span>Média por mês</span><i>sem o crédito, ${n} meses</i></div>
    <div class="m"><b>${sgn(totSav)}</b><span>Poupança: líquido</span><i>reforçada em ${pos} de ${n} meses</i></div></div>
    <div class="card"><ul class="ins">${D.insights.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section>`;
-  h += `<section id="meses"><h2>Mês a mês</h2><div class="card">${stackedColumns(M, [D.spendEx, D.credit], ['var(--g)', 'var(--credit)'])}<div class="legend"><span><i style="background:var(--g)"></i>Gasto do mês</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div></div>
+  h += `<section id="meses"><h2>Mês a mês</h2><div class="card">${stackedColumns(M, [D.spendEx, D.credit], ['var(--g)', 'var(--credit)'], { names: ['Gasto do mês', 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })}<div class="legend"><span><i style="background:var(--g)"></i>Gasto do mês</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div></div>
    <div class="card">${table(['Mês', 'Gasto', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', 'n', 'n'])}</div>
    <p class="note">${esc(D.creditNote)} “Recebido” = transferências de outras pessoas; “Carreg.” = carregamentos próprios.</p></section>`;
   h += `<section id="categorias"><h2>Para onde vai o dinheiro</h2><div class="card">${hbars(D.cats, D.totalEx)}</div>
@@ -81,16 +92,17 @@ function render(D) {
    <p class="note">Percentagens sobre ${eur(D.totalEx)}, sem a liquidação do crédito. Euros por mês:</p><div class="card">${heat(D.heatRows, M, D.heatVals, 800)}</div></section>`;
   h += `<section id="comerciantes"><h2>Comerciantes e maiores pagamentos</h2><div class="card">${table(['Comerciante', 'Total', 'Nº', 'Média'], D.merchants.map((m) => [m[0], eur(m[1]), String(m[2]), eur(m[1] / m[2])]), ['w', 'n', 'n', 'n'])}</div>
    <div class="card">${table(['Data', 'Pagamento', 'Valor'], D.biggest.map((b) => [b[0], b[1] + ' · ' + b[2], eur(b[3])]), ['', 'w', 'n'])}</div></section>`;
-  h += `<section id="quando"><h2>Quando gasto</h2><div class="card">${columns(D.weekdays, D.wdSpend, 5)}</div>
+  h += `<section id="quando"><h2>Quando gasto</h2><div class="card">${columns(D.weekdays, D.wdSpend, 5, { aria: 'Gasto com cartão por dia da semana', id: 'wd' })}</div>
    <div class="card">${table(['Dia', 'Cartão', 'Compras', 'Média'], D.weekdays.map((d, i) => [d, eur(D.wdSpend[i]), String(D.wdN[i]), eur(D.wdSpend[i] / D.wdN[i])]), ['', 'n', 'n', 'n'])}</div>
    <p class="note">Pagamentos com cartão por dia da semana, por mês:</p><div class="card">${heat(D.weekdays.map((d) => d.slice(0, 3)), M, D.wdHeat, 600)}</div>
    <div class="card">${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}</div>
    <p class="note">A primeira semana pesa mais (renda, mensalidades e contas). Os extratos não trazem hora, por isso não há análise por hora do dia.</p></section>`;
   h += `<section id="recorrentes"><h2>Pagamentos recorrentes</h2><div class="card">${table(['Pagamento', 'Valor típico', 'Meses', 'Total'], D.recurring, ['w', 'n', 'n', 'n'])}</div></section>`;
-  h += `<section id="poupanca"><h2>Poupança</h2><div class="card">${stackedColumns(M, [savNet.map((v) => Math.max(v, 0)), savNet.map((v) => Math.max(-v, 0))], ['var(--g)', 'var(--warn)'])}<div class="legend"><span><i style="background:var(--g)"></i>Reforçou</span><span><i style="background:var(--warn)"></i>Retirou mais do que depositou</span></div></div>
+  h += `<section id="poupanca"><h2>Poupança</h2><div class="card">${stackedColumns(M, [savNet.map((v) => Math.max(v, 0)), savNet.map((v) => Math.max(-v, 0))], ['var(--g)', 'var(--warn)'], { names: ['Reforçou', 'Retirou mais do que depositou'], signed: savNet, aria: 'Poupança líquida por mês', id: 'poup' })}<div class="legend"><span><i style="background:var(--g)"></i>Reforçou</span><span><i style="background:var(--warn)"></i>Retirou mais do que depositou</span></div></div>
    <div class="card">${table(['Mês', 'Reforçou?', 'Líquido', 'Depósitos', 'Levant.', 'Saldo'], M.map((m, i) => [m, { html: savNet[i] > 0 ? '<span class="yes">Sim</span>' : '<span class="no">Não</span>' }, sgn(savNet[i]), eur(D.savDep[i]), eur(D.savWd[i]), eur(D.savBal[i])]), ['', '', 'n', 'n', 'n', 'n'])}</div>
    <p class="note"><b>Resultado:</b> líquido de ${sgn(totSav)} em ${n} meses, com reforço em ${pos} (${esc(posNames)}).</p><p class="note">${esc(D.savNote)}</p></section>`;
   h += `<section id="notas"><h2>Notas sobre os dados</h2><div class="card"><ul class="ins">${D.notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section><footer>Dados cifrados no dispositivo. Esta app não envia nada para fora.</footer>`;
+  hideChartTip();
   const app = $('app'); app.innerHTML = h; app.hidden = false; $('lock').hidden = true;
   document.body.classList.add('is-open');
   syncThemeButtons();
@@ -111,6 +123,52 @@ $('f').addEventListener('submit', async (e) => {
   } catch (x) { er.textContent = 'Não consegui carregar os dados. Tenta de novo.'; er.hidden = false; }
   finally { b.disabled = false; b.textContent = 'Abrir'; }
 });
+
+
+function hideChartTip(){
+  const tip = $('chart-tip');
+  if (tip) tip.hidden = true;
+  document.querySelectorAll('.c-on').forEach((el) => el.classList.remove('c-on'));
+}
+function showChartTip(hit){
+  let tip = $('chart-tip');
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.id = 'chart-tip';
+    tip.className = 'chart-tip';
+    tip.setAttribute('role', 'status');
+    document.body.appendChild(tip);
+  }
+  const title = hit.getAttribute('data-title') || '';
+  const rows = (hit.getAttribute('data-rows') || '').split('||').filter(Boolean).map((r) => {
+    const i = r.indexOf('::');
+    const v = i < 0 ? '' : r.slice(i + 2);
+    return `<div class="t-row"><span>${esc(i < 0 ? r : r.slice(0, i))}</span><strong class="${/^[−-]/.test(v) ? 'neg' : ''}">${esc(v)}</strong></div>`;
+  });
+  document.querySelectorAll('.c-on').forEach((el) => el.classList.remove('c-on'));
+  const g = hit.getAttribute('data-g');
+  if (g) document.querySelectorAll('[data-g="' + g + '"]').forEach((el) => el.classList.add('c-on'));
+  tip.innerHTML = `<b>${esc(title)}</b>${rows.join('')}`;
+  tip.hidden = false;
+  const segs = [...document.querySelectorAll('.c-seg.c-on')];
+  const r = segs.length ? segs.map((el) => el.getBoundingClientRect()).reduce((a, b) => ({ left: Math.min(a.left, b.left), right: Math.max(a.right, b.right), top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) })) : hit.getBoundingClientRect();
+  const mid = ((r.left || 0) + (r.right || 0)) / 2, tw = tip.offsetWidth, th = tip.offsetHeight;
+  let x = mid - tw / 2, y = (r.top || 0) - th - 10;
+  if (y < 12) y = Math.min((r.bottom || 0) + 10, innerHeight - th - 12);
+  x = Math.max(8, Math.min(innerWidth - tw - 8, x));
+  tip.style.left = x + 'px';
+  tip.style.top = y + 'px';
+}
+document.addEventListener('click', (e) => {
+  const hit = e.target.closest && e.target.closest('.c-hit');
+  if (hit) { e.preventDefault(); showChartTip(hit); }
+  else if (!(e.target.closest && e.target.closest('#chart-tip'))) hideChartTip();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') hideChartTip();
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('c-hit')) { e.preventDefault(); showChartTip(e.target); }
+});
+document.addEventListener('scroll', hideChartTip, { passive: true, capture: true });
 
 const THEME_KEY = 'theme';
 const THEME_META = { light: '#0f7b4f', dark: '#10241b' };

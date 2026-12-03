@@ -64,3 +64,15 @@ svg{display:block;width:100%;height:auto}
 .bar em{font-style:normal;color:var(--mut)}
 .heat{display:grid;gap:2px;font-size:11px;min-width:520px}.heat div{padding:5px 2px;text-align:center;border-radius:3px}.heat .h{color:var(--mut);font-weight:600}.heat .r{text-align:left;font-weight:600;white-space:nowrap;padding-right:8px;color:var(--ink)}
 footer{max-width:900px;margin:10px auto 40px;padding:0 14px;font-size:12px;color:var(--mut)}
+svg.chart{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+svg.chart .c-seg{pointer-events:none}
+svg.chart .c-hit{cursor:pointer;fill:transparent}
+svg.chart .c-seg.c-on{filter:brightness(1.18);stroke:var(--ink);stroke-width:1.2}
+svg.chart .c-hit.c-on{fill:rgba(127,127,127,.14)}
+@media (hover:hover){svg.chart .c-hit:hover{fill:rgba(127,127,127,.1)}}
+.chart-tip{position:fixed;z-index:30;min-width:160px;max-width:min(280px,calc(100vw - 16px));padding:10px 12px;border-radius:12px;background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.22);font-size:14px;line-height:1.35;pointer-events:none}
+[data-theme=dark] .chart-tip{box-shadow:0 10px 28px rgba(0,0,0,.55)}
+.chart-tip b{display:block;margin-bottom:4px;font-size:15px}
+.chart-tip .t-row{display:flex;justify-content:space-between;gap:14px;align-items:baseline}
+.chart-tip .t-row strong{font-variant-numeric:tabular-nums;color:var(--g);font-weight:650}
+.chart-tip .t-row strong.neg{color:var(--warn)}
