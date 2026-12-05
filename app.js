@@ -75,7 +75,7 @@ function render(D) {
   const totAll = sum(spend), credTot = sum(D.credit), credM = M[D.credit.findIndex((v) => v > 0)] || '', savNet = D.savDep.map((d, i) => r2(d - D.savWd[i])), totSav = r2(sum(savNet)), pos = savNet.filter((v) => v > 0).length;
   const posNames = M.filter((_, i) => savNet[i] > 0).join(', ');
   const S = [
-    ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'],
+    ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'], ...(D.continente ? [['continente', 'Continente']] : []),
     ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ['poupanca', 'Poupança'], ['notas', 'Notas']];
   let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button id="out">Sair</button></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav></header>`;
   h += `<section id="resumo"><h2>O essencial</h2><div class="metrics">
@@ -92,6 +92,23 @@ function render(D) {
    <p class="note">Percentagens sobre ${eur(D.totalEx)}, sem a liquidação do crédito. Euros por mês:</p><div class="card">${heat(D.heatRows, M, D.heatVals, 800)}</div></section>`;
   h += `<section id="comerciantes"><h2>Comerciantes e maiores pagamentos</h2><div class="card">${table(['Comerciante', 'Total', 'Nº', 'Média'], D.merchants.map((m) => [m[0], eur(m[1]), String(m[2]), eur(m[1] / m[2])]), ['w', 'n', 'n', 'n'])}</div>
    <div class="card">${table(['Data', 'Pagamento', 'Valor'], D.biggest.map((b) => [b[0], b[1] + ' · ' + b[2], eur(b[3])]), ['', 'w', 'n'])}</div></section>`;
+  if (D.continente) {
+    const C = D.continente, rt = r2(sum(C.revSpend)), rn = sum(C.revN), inN = sum(C.invN), inA = r2(sum(C.invAmt)), noN = sum(C.noInvN), noA = r2(sum(C.noInvAmt));
+    const unN = sum(C.unN), unA = r2(sum(C.unAmt)), cT = r2(sum(C.catsTot.map((c) => c[1]))), hiC = C.revSpend.indexOf(Math.max(...C.revSpend));
+    h += `<section id="continente"><h2>Continente</h2><div class="metrics">
+   <div class="m"><b>${eur(rt)}</b><span>Pago com o cartão Revolut</span><i>${rn} compras, média ${eur(rt / rn)}</i></div>
+   <div class="m"><b>${inN} de ${rn}</b><span>Com fatura no email</span><i>${eur(inA)} de ${eur(rt)}</i></div>
+   <div class="m"><b>${eur(C.revSpend[hiC])}</b><span>Mês mais caro</span><i>${esc(M[hiC])}, ${C.revN[hiC]} compras</i></div>
+   <div class="m"><b>${(rn / n).toFixed(1).replace('.', ',')}</b><span>Compras por mês</span><i>média de ${n} meses</i></div></div>
+   <div class="card">${columns(M, C.revSpend, hiC, { aria: 'Gasto no Continente por mês', id: 'cnt' })}</div>
+   <div class="card">${table(['Mês', 'Revolut', 'Compras', 'Com fatura', 'Sem fatura'], M.map((m, i) => [m, eur(C.revSpend[i]), String(C.revN[i]), String(C.invN[i]), String(C.noInvN[i])]), ['', 'n', 'n', 'n', 'n'])}</div>
+   <p class="note">O que se compra, pelas faturas que coincidem com um pagamento Revolut (${inN + C.otherN} faturas, ${eur(cT)}; inclui ${C.otherN} compras em outras lojas do Cartão Continente, como Zippy, Note! e Wells):</p>
+   <div class="card">${hbars(C.catsTot, cT)}</div>
+   <p class="note">Quando a fatura e o pagamento Revolut são o mesmo (mesmo valor, mesma data), conta um só registo: o do extrato. A fatura só acrescenta as categorias. ${noN} pagamentos (${eur(noA)}) não têm fatura no email, por exemplo compras online ou feitas por outra pessoa.</p>
+   <h3>Faturas Continente sem pagamento Revolut</h3>
+   <div class="card"><div class="metrics"><div class="m"><b>${unN}</b><span>Faturas</span><i>sem pagamento Revolut</i></div><div class="m"><b>${eur(unA)}</b><span>Valor</span><i>fora de todos os totais</i></div></div>
+   <p class="note">Em regra foram pagas com outro cartão. Não contam no gasto da conta Revolut, para não criar duplicados nem somar dinheiro que saiu de outro lado${C.zeroN ? '. Há ainda ' + C.zeroN + ' faturas de 0,00 € (pagas com pontos)' : ''}.</p></div></section>`;
+  }
   h += `<section id="quando"><h2>Quando gasto</h2><div class="card">${columns(D.weekdays, D.wdSpend, 5, { aria: 'Gasto com cartão por dia da semana', id: 'wd' })}</div>
    <div class="card">${table(['Dia', 'Cartão', 'Compras', 'Média'], D.weekdays.map((d, i) => [d, eur(D.wdSpend[i]), String(D.wdN[i]), eur(D.wdSpend[i] / D.wdN[i])]), ['', 'n', 'n', 'n'])}</div>
    <p class="note">Pagamentos com cartão por dia da semana, por mês:</p><div class="card">${heat(D.weekdays.map((d) => d.slice(0, 3)), M, D.wdHeat, 600)}</div>

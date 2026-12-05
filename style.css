@@ -76,3 +76,4 @@ svg.chart .c-hit.c-on{fill:rgba(127,127,127,.14)}
 .chart-tip .t-row{display:flex;justify-content:space-between;gap:14px;align-items:baseline}
 .chart-tip .t-row strong{font-variant-numeric:tabular-nums;color:var(--g);font-weight:650}
 .chart-tip .t-row strong.neg{color:var(--warn)}
+section h3{font-size:15px;margin:18px 2px 8px}
