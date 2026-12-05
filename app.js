@@ -77,7 +77,7 @@ function render(D) {
   const posNames = M.filter((_, i) => savNet[i] > 0).join(', ');
   const S = [
     ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'], ...(D.continente ? [['continente', 'Continente']] : []),
-    ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ['poupanca', 'Poupança'], ['notas', 'Notas']];
+    ...(D.save ? [['poupar', 'Onde poupar']] : []), ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ['poupanca', 'Poupança'], ['notas', 'Notas']];
   let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button id="out">Sair</button></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav></header>`;
   h += `<section id="resumo"><h2>O essencial</h2><div class="metrics">
    <div class="m"><b>${eur(totAll)}</b><span>Gasto total</span><i>inclui o crédito auto de junho</i></div>
@@ -120,6 +120,19 @@ function render(D) {
    <h3>Outro</h3>
    <div class="card"><div class="metrics"><div class="m"><b>${unN}</b><span>Compras</span><i>cartão refeição ou pessoal</i></div><div class="m"><b>${eur(unA)}</b><span>Valor</span><i>entra nos gastos globais</i></div></div>
    <p class="note">«Outro» é cartão refeição ou cartão pessoal. A conta Revolut é conjunta, por isso estas compras entram nos totais de gasto, categorias, comerciantes e no calendário. A poupança e o saldo Revolut não mudam${C.zeroN ? '. Há ainda ' + C.zeroN + ' faturas de 0,00 € (pagas com pontos), que não contam' : ''}.</p></div></section>`;
+  }
+  if (D.save) {
+    const V = D.save, easyN = V.items.filter((i) => i.kind === 'fácil').length, habN = V.items.filter((i) => i.kind === 'hábitos').length;
+    h += `<section id="poupar"><h2>Onde poupar</h2><div class="metrics">
+   <div class="m"><b>${eur(V.total)}</b><span>Potencial anual estimado</span><i>não é uma garantia, é uma soma de hipóteses</i></div>
+   <div class="m"><b>${eur(V.easy)}</b><span>Fácil</span><i>${easyN} cortes de subscrição ou aluguer</i></div>
+   <div class="m"><b>${eur(V.habit)}</b><span>Hábitos</span><i>${habN} mudanças de ritmo (teto mensal)</i></div>
+   <div class="m"><b>${eur(V.total / 12)}</b><span>Por mês, se tudo avançasse</span><i>família de 4, jan–nov 2026</i></div></div>
+   <p class="note">Família de 4 (2 adultos e 2 crianças, 4 e 8 anos). Não proponho cortes na comida essencial, limpeza, escola, saúde, roupa e atividades das crianças, nem nos animais ou na casa. Ordenado pelo impacto anual estimado.</p>
+   <div class="card">${hbars(V.items.map((i) => [i.name, i.yearSave]), V.total)}</div>
+   <div class="card">${table(['#', 'Oportunidade', 'Jan–nov', 'Média/mês', 'Poupança/ano est.', 'Tipo'], V.items.map((i) => [String(i.rank), i.name, eur(i.janNov), eur(i.avg), eur(i.yearSave), i.kind]), ['n', 'w', 'n', 'n', 'n', ''])}</div>
+   ${V.items.map((i) => `<div class="card"><p class="note"><b>${i.rank}. ${esc(i.name)}</b> · ${esc(i.kind)}<br>${esc(i.tip)} ${esc(i.assum)}</p></div>`).join('')}
+   <p class="note">${V.notes.map((t) => esc(t)).join(' ')}</p></section>`;
   }
   h += `<section id="quando"><h2>Quando gasto</h2><div class="card">${columns(D.weekdays, D.wdSpend, 5, { aria: 'Gasto com cartão por dia da semana', id: 'wd' })}</div>
    <div class="card">${table(['Dia', 'Cartão', 'Compras', 'Média'], D.weekdays.map((d, i) => [d, eur(D.wdSpend[i]), String(D.wdN[i]), eur(D.wdSpend[i] / D.wdN[i])]), ['', 'n', 'n', 'n'])}</div>

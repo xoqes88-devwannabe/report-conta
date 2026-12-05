@@ -30,11 +30,12 @@ console.log('palavra-passe certa ->', good);
 const info = await ev(`JSON.stringify({svgs:document.querySelectorAll('svg').length,rects:document.querySelectorAll('svg rect').length,tables:document.querySelectorAll('table').length,secs:document.querySelectorAll('section').length,hasPw:document.body.innerText.includes(${JSON.stringify(pw)}),sw:!!navigator.serviceWorker.controller||'reg',h:document.body.scrollHeight})`);
 console.log('dom', info);
 // screenshots de secções
-const shots = { resumo: 'resumo', meses: 'meses', poupanca: 'poupanca', quando: 'quando', continente: 'continente' };
+const shots = { resumo: 'resumo', meses: 'meses', poupanca: 'poupanca', quando: 'quando', continente: 'continente', poupar: 'poupar' };
 for (const [s] of Object.entries(shots)) {
   await ev(`document.getElementById('${s}').scrollIntoView()`); await sleep(400);
   const r = await send('Page.captureScreenshot', { format: 'png' });
   writeFileSync(`/tmp/gastos-${s}.png`, Buffer.from(r.result.data, 'base64'));
+  if (s === 'poupar') { await ev(`window.scrollBy(0, 700)`); await sleep(300); const r2 = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync('/tmp/gastos-poupar2.png', Buffer.from(r2.result.data, 'base64')); await ev(`window.scrollBy(0, 700)`); await sleep(300); const r3 = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync('/tmp/gastos-poupar3.png', Buffer.from(r3.result.data, 'base64')); }
   if (s === 'continente') { await ev(`window.scrollBy(0, 820)`); await sleep(300); const r2 = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync('/tmp/gastos-continente2.png', Buffer.from(r2.result.data, 'base64')); await ev(`window.scrollBy(0, 820)`); await sleep(300); const r3 = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync('/tmp/gastos-continente3.png', Buffer.from(r3.result.data, 'base64')); }
 }
 await send('Network.enable'); await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
