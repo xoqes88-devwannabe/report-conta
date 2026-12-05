@@ -27,7 +27,7 @@ function stackedColumns(labels, series, colors, opt = {}) {
   labels.forEach((l, i) => {
     let y = H - pb; const x = pl + i * bw + bw * .15, w = bw * .7, g = gid + '-' + i;
     series.forEach((s, k) => { const h = (s[i] / max) * (H - pt - pb); if (h > 0) { y -= h; o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${colors[k]}"/>`; } });
-    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="var(--ink)">${Math.round(tot[i] / 100) / 10}k</text>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="var(--ink)">${max >= 2000 ? (Math.round(tot[i] / 100) / 10) + 'k' : Math.round(tot[i]).toLocaleString('pt-PT')}</text>`;
     o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="var(--mut)">${esc(l)}</text>`;
     const rows = [];
     if (opt.signed) {
@@ -72,6 +72,7 @@ function table(cols, rows, align) {
 function render(D) {
   const M = D.months, n = M.length;
   const spend = M.map((_, i) => D.spendEx[i] + D.credit[i]);
+  const hasOther = !!(D.totalOther > 0);
   const totAll = sum(spend), credTot = sum(D.credit), credM = M[D.credit.findIndex((v) => v > 0)] || '', savNet = D.savDep.map((d, i) => r2(d - D.savWd[i])), totSav = r2(sum(savNet)), pos = savNet.filter((v) => v > 0).length;
   const posNames = M.filter((_, i) => savNet[i] > 0).join(', ');
   const S = [
@@ -80,38 +81,49 @@ function render(D) {
   let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button id="out">Sair</button></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav></header>`;
   h += `<section id="resumo"><h2>O essencial</h2><div class="metrics">
    <div class="m"><b>${eur(totAll)}</b><span>Gasto total</span><i>inclui o crédito auto de junho</i></div>
-   <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${eur(credTot)}${credM ? ' em ' + credM.toLowerCase() : ''}</i></div>
+   <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${hasOther ? 'Revolut ' + eur(D.totalRev) + ' + Outro ' + eur(D.totalOther) : (eur(credTot) + (credM ? ' em ' + credM.toLowerCase() : ''))}</i></div>
    <div class="m"><b>${eur(D.totalEx / n)}</b><span>Média por mês</span><i>sem o crédito, ${n} meses</i></div>
    <div class="m"><b>${sgn(totSav)}</b><span>Poupança: líquido</span><i>reforçada em ${pos} de ${n} meses</i></div></div>
    <div class="card"><ul class="ins">${D.insights.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section>`;
-  h += `<section id="meses"><h2>Mês a mês</h2><div class="card">${stackedColumns(M, [D.spendEx, D.credit], ['var(--g)', 'var(--credit)'], { names: ['Gasto do mês', 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })}<div class="legend"><span><i style="background:var(--g)"></i>Gasto do mês</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div></div>
-   <div class="card">${table(['Mês', 'Gasto', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', 'n', 'n'])}</div>
-   <p class="note">${esc(D.creditNote)} “Recebido” = transferências de outras pessoas; “Carreg.” = carregamentos próprios.</p></section>`;
+  const monthChart = hasOther
+    ? stackedColumns(M, [D.spendRev, D.spendOther, D.credit], ['var(--g)', 'var(--bar-alt)', 'var(--credit)'], { names: ['Revolut', 'Outro', 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })
+      + `<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span><span><i style="background:var(--bar-alt)"></i>Outro</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div>`
+    : stackedColumns(M, [D.spendEx, D.credit], ['var(--g)', 'var(--credit)'], { names: ['Gasto do mês', 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })
+      + `<div class="legend"><span><i style="background:var(--g)"></i>Gasto do mês</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div>`;
+  const monthTable = hasOther
+    ? table(['Mês', 'Total', 'Revolut', 'Outro', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), eur(D.spendRev[i]), eur(D.spendOther[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', 'n', 'n', 'n', 'n'])
+    : table(['Mês', 'Gasto', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', 'n', 'n']);
+  h += `<section id="meses"><h2>Mês a mês</h2><div class="card">${monthChart}</div>
+   <div class="card">${monthTable}</div>
+   <p class="note">${esc(D.creditNote)} “Recebido” = transferências de outras pessoas; “Carreg.” = carregamentos próprios.${hasOther ? ' «Outro» = cartão refeição ou cartão pessoal.' : ''}</p></section>`;
   h += `<section id="categorias"><h2>Para onde vai o dinheiro</h2><div class="card">${hbars(D.cats, D.totalEx)}</div>
    <div class="card">${table(['Categoria', 'Total', 'Pag.', '%'], D.cats.map((c) => [c[0], eur(c[1]), String(c[2]), pct(c[1] / D.totalEx * 100)]), ['w', 'n', 'n', 'n'])}</div>
-   <p class="note">Percentagens sobre ${eur(D.totalEx)}, sem a liquidação do crédito. Euros por mês:</p><div class="card">${heat(D.heatRows, M, D.heatVals, 800)}</div></section>`;
+   <p class="note">Percentagens sobre ${eur(D.totalEx)}, sem a liquidação do crédito. Euros por mês:</p><div class="card">${heat(D.heatRows, M, D.heatVals, Math.max(...D.heatVals.flat()))}</div></section>`;
   h += `<section id="comerciantes"><h2>Comerciantes e maiores pagamentos</h2><div class="card">${table(['Comerciante', 'Total', 'Nº', 'Média'], D.merchants.map((m) => [m[0], eur(m[1]), String(m[2]), eur(m[1] / m[2])]), ['w', 'n', 'n', 'n'])}</div>
    <div class="card">${table(['Data', 'Pagamento', 'Valor'], D.biggest.map((b) => [b[0], b[1] + ' · ' + b[2], eur(b[3])]), ['', 'w', 'n'])}</div></section>`;
   if (D.continente) {
     const C = D.continente, rt = r2(sum(C.revSpend)), rn = sum(C.revN), inN = sum(C.invN), inA = r2(sum(C.invAmt)), noN = sum(C.noInvN), noA = r2(sum(C.noInvAmt));
-    const unN = sum(C.unN), unA = r2(sum(C.unAmt)), cT = r2(sum(C.catsTot.map((c) => c[1]))), hiC = C.revSpend.indexOf(Math.max(...C.revSpend));
+    const unN = sum(C.unN), unA = r2(sum(C.unAmt)), cT = r2(sum(C.catsTot.map((c) => c[1])));
+    const totM = C.revSpend.map((v, i) => r2(v + (C.unAmt[i] || 0)));
+    const hiC = totM.indexOf(Math.max(...totM));
+    const grand = r2(rt + unA);
     h += `<section id="continente"><h2>Continente</h2><div class="metrics">
-   <div class="m"><b>${eur(rt)}</b><span>Pago com o cartão Revolut</span><i>${rn} compras, média ${eur(rt / rn)}</i></div>
-   <div class="m"><b>${inN} de ${rn}</b><span>Com fatura no email</span><i>${eur(inA)} de ${eur(rt)}</i></div>
-   <div class="m"><b>${eur(C.revSpend[hiC])}</b><span>Mês mais caro</span><i>${esc(M[hiC])}, ${C.revN[hiC]} compras</i></div>
-   <div class="m"><b>${(rn / n).toFixed(1).replace('.', ',')}</b><span>Compras por mês</span><i>média de ${n} meses</i></div></div>
-   <div class="card">${columns(M, C.revSpend, hiC, { aria: 'Gasto no Continente por mês', id: 'cnt' })}</div>
-   <div class="card">${table(['Mês', 'Revolut', 'Compras', 'Com fatura', 'Sem fatura'], M.map((m, i) => [m, eur(C.revSpend[i]), String(C.revN[i]), String(C.invN[i]), String(C.noInvN[i])]), ['', 'n', 'n', 'n', 'n'])}</div>
-   <p class="note">O que se compra, pelas faturas que coincidem com um pagamento Revolut (${inN + C.otherN} faturas, ${eur(cT)}; inclui ${C.otherN} compras em outras lojas do Cartão Continente, como Zippy, Note! e Wells):</p>
+   <div class="m"><b>${eur(grand)}</b><span>Total (Revolut + Outro)</span><i>Revolut ${eur(rt)} + Outro ${eur(unA)}</i></div>
+   <div class="m"><b>${eur(rt)}</b><span>Revolut</span><i>${rn} compras, média ${eur(rt / rn)}</i></div>
+   <div class="m"><b>${eur(unA)}</b><span>Outro</span><i>${unN} compras (refeição ou pessoal)</i></div>
+   <div class="m"><b>${eur(totM[hiC])}</b><span>Mês mais caro</span><i>${esc(M[hiC])}, ${C.revN[hiC] + C.unN[hiC]} compras</i></div></div>
+   <div class="card">${stackedColumns(M, [C.revSpend, C.unAmt], ['var(--g)', 'var(--bar-alt)'], { names: ['Revolut', 'Outro'], aria: 'Gasto no Continente por mês', id: 'cnt' })}<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span><span><i style="background:var(--bar-alt)"></i>Outro</span></div></div>
+   <div class="card">${table(['Mês', 'Revolut', 'Outro', 'Total', 'Nº Revolut', 'Nº Outro'], M.map((m, i) => [m, eur(C.revSpend[i]), eur(C.unAmt[i]), eur(totM[i]), String(C.revN[i]), String(C.unN[i])]), ['', 'n', 'n', 'n', 'n', 'n'])}</div>
+   <p class="note">O que se compra, pelas ${inN + C.otherN + unN} faturas com detalhe (${eur(cT)}; inclui lojas do Cartão Continente como Zippy, Note!, Zu e Wells). ${noN} pagamentos Revolut (${eur(noA)}) não têm fatura no email, por isso ficam de fora destas categorias.</p>
    <div class="card">${hbars(C.catsTot, cT)}</div>
-   <p class="note">Quando a fatura e o pagamento Revolut são o mesmo (mesmo valor, mesma data), conta um só registo: o do extrato. A fatura só acrescenta as categorias. ${noN} pagamentos (${eur(noA)}) não têm fatura no email, por exemplo compras online ou feitas por outra pessoa.</p>
-   <h3>Faturas Continente sem pagamento Revolut</h3>
-   <div class="card"><div class="metrics"><div class="m"><b>${unN}</b><span>Faturas</span><i>sem pagamento Revolut</i></div><div class="m"><b>${eur(unA)}</b><span>Valor</span><i>fora de todos os totais</i></div></div>
-   <p class="note">Em regra foram pagas com outro cartão. Não contam no gasto da conta Revolut, para não criar duplicados nem somar dinheiro que saiu de outro lado${C.zeroN ? '. Há ainda ' + C.zeroN + ' faturas de 0,00 € (pagas com pontos)' : ''}.</p></div></section>`;
+   <p class="note">Quando a fatura e o pagamento Revolut são o mesmo (mesmo valor, mesma data), conta um só registo: o do extrato. A fatura só acrescenta as categorias.</p>
+   <h3>Outro</h3>
+   <div class="card"><div class="metrics"><div class="m"><b>${unN}</b><span>Compras</span><i>cartão refeição ou pessoal</i></div><div class="m"><b>${eur(unA)}</b><span>Valor</span><i>entra nos gastos globais</i></div></div>
+   <p class="note">«Outro» é cartão refeição ou cartão pessoal. A conta Revolut é conjunta, por isso estas compras entram nos totais de gasto, categorias, comerciantes e no calendário. A poupança e o saldo Revolut não mudam${C.zeroN ? '. Há ainda ' + C.zeroN + ' faturas de 0,00 € (pagas com pontos), que não contam' : ''}.</p></div></section>`;
   }
   h += `<section id="quando"><h2>Quando gasto</h2><div class="card">${columns(D.weekdays, D.wdSpend, 5, { aria: 'Gasto com cartão por dia da semana', id: 'wd' })}</div>
    <div class="card">${table(['Dia', 'Cartão', 'Compras', 'Média'], D.weekdays.map((d, i) => [d, eur(D.wdSpend[i]), String(D.wdN[i]), eur(D.wdSpend[i] / D.wdN[i])]), ['', 'n', 'n', 'n'])}</div>
-   <p class="note">Pagamentos com cartão por dia da semana, por mês:</p><div class="card">${heat(D.weekdays.map((d) => d.slice(0, 3)), M, D.wdHeat, 600)}</div>
+   <p class="note">Pagamentos com cartão por dia da semana, por mês${hasOther ? ' (Revolut e Outro)' : ''}:</p><div class="card">${heat(D.weekdays.map((d) => d.slice(0, 3)), M, D.wdHeat, Math.max(...D.wdHeat.flat()))}</div>
    <div class="card">${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}</div>
    <p class="note">A primeira semana pesa mais (renda, mensalidades e contas). Os extratos não trazem hora, por isso não há análise por hora do dia.</p></section>`;
   h += `<section id="recorrentes"><h2>Pagamentos recorrentes</h2><div class="card">${table(['Pagamento', 'Valor típico', 'Meses', 'Total'], D.recurring, ['w', 'n', 'n', 'n'])}</div></section>`;
