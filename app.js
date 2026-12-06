@@ -10,11 +10,120 @@ const sum = (a) => a.reduce((x, y) => x + y, 0);
 const r2 = (n) => Math.round(n * 100) / 100;
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-async function decrypt(pw, j) {
-  const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(j.salt), iterations: j.iter, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+async function decryptWithKey(key, j) {
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(j.iv) }, key, b64(j.ct));
   return JSON.parse(new TextDecoder().decode(pt));
+}
+async function deriveAndDecrypt(pw, j) {
+  const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(j.salt), iterations: j.iter, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const D = await decryptWithKey(key, j);
+  return { D, key };
+}
+
+const IDB_NAME = 'gastos-session', IDB_STORE = 'key', SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+function openSessionDb() {
+  return new Promise((resolve, reject) => {
+    const q = indexedDB.open(IDB_NAME, 1);
+    q.onupgradeneeded = () => { if (!q.result.objectStoreNames.contains(IDB_STORE)) q.result.createObjectStore(IDB_STORE); };
+    q.onsuccess = () => resolve(q.result);
+    q.onerror = () => reject(q.error);
+  });
+}
+async function saveSessionKey(key) {
+  const db = await openSessionDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).put({ key, expires: Date.now() + SESSION_MS }, 'current');
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+async function loadSessionKey() {
+  try {
+    const db = await openSessionDb();
+    const rec = await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const g = tx.objectStore(IDB_STORE).get('current');
+      g.onsuccess = () => resolve(g.result);
+      g.onerror = () => reject(g.error);
+    });
+    if (!rec || !rec.key || rec.expires <= Date.now()) { await deleteSessionKey(); return null; }
+    return rec.key;
+  } catch (e) { return null; }
+}
+async function deleteSessionKey() {
+  try {
+    const db = await openSessionDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete('current');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (e) {}
+}
+
+async function loadEnc() {
+  const res = await fetch('data.enc.json');
+  if (!res.ok) throw new Error('net');
+  return res.json();
+}
+
+async function openReport(D) {
+  const inp = $('pw');
+  if (inp) { inp.blur(); inp.value = ''; }
+  try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  await new Promise((r) => setTimeout(r, 80));
+  window.scrollTo(0, 0);
+  render(D);
+  const lock = $('lock');
+  lock.hidden = true;
+  lock.setAttribute('aria-hidden', 'true');
+  const app = $('app');
+  app.hidden = false;
+  document.body.classList.add('is-open');
+  document.documentElement.classList.remove('booting');
+  window.scrollTo(0, 0);
+  const deck = $('deck');
+  const first = deck && deck.querySelector(':scope > section');
+  if (deck) deck.scrollLeft = 0;
+  if (first) {
+    first.scrollTop = 0;
+    first.setAttribute('tabindex', '-1');
+    try { first.focus({ preventScroll: true }); } catch (e) {}
+  }
+  syncThemeButtons();
+}
+
+async function lockAgain() {
+  hideChartTip();
+  await deleteSessionKey();
+  const app = $('app');
+  app.hidden = true;
+  app.innerHTML = '';
+  document.body.classList.remove('is-open');
+  const lock = $('lock');
+  lock.hidden = false;
+  lock.removeAttribute('aria-hidden');
+  const er = $('err'); if (er) { er.hidden = true; er.textContent = ''; }
+  const inp = $('pw'); if (inp) inp.value = '';
+  const b = $('go'); if (b) { b.disabled = false; b.textContent = 'Abrir'; }
+  window.scrollTo(0, 0);
+  syncThemeButtons();
+  if (inp) try { inp.focus(); } catch (e) {}
+}
+
+function showLock() {
+  document.documentElement.classList.remove('booting');
+  const lock = $('lock');
+  lock.hidden = false;
+  lock.removeAttribute('aria-hidden');
+  const app = $('app');
+  app.hidden = true;
+  document.body.classList.remove('is-open');
+  syncThemeButtons();
 }
 
 // ---------- gráficos SVG ----------
@@ -95,7 +204,7 @@ function render(D) {
   const S = [
     ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'], ...(D.continente ? [['continente', 'Continente']] : []), ...(D.coverflex ? [['coverflex', 'Coverflex']] : []),
     ...(D.save ? [['poupar', 'Onde poupar']] : []), ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ['poupanca', 'Poupança'], ['notas', 'Notas']];
-  let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button id="out">Sair</button></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav></header>`;
+  let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button type="button" id="out">Sair</button></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav><div class="dots" id="dots" role="tablist" aria-label="Páginas do relatório">${S.map((s, i) => `<button type="button" class="dot${i ? '' : ' on'}" data-sec="${s[0]}" role="tab" aria-selected="${i ? 'false' : 'true'}" aria-label="${esc(s[1])}"></button>`).join('')}</div></header><div id="deck">`;
   h += `<section id="resumo"><h2>O essencial</h2><div class="metrics">
    <div class="m"><b>${eur(totAll)}</b><span>Gasto total</span><i>inclui o crédito auto de junho</i></div>
    <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${hasOther ? 'Revolut ' + eur(D.totalRev) + (hasCf ? ' + Coverflex ' + eur(D.totalCoverflex) : '') + ' + Outro ' + eur(D.totalOther) : (eur(credTot) + (credM ? ' em ' + credM.toLowerCase() : ''))}</i></div>
@@ -186,25 +295,50 @@ function render(D) {
   h += `<section id="poupanca"><h2>Poupança</h2><div class="card">${stackedColumns(M, [savNet.map((v) => Math.max(v, 0)), savNet.map((v) => Math.max(-v, 0))], ['var(--g)', 'var(--warn)'], { names: ['Reforçou', 'Retirou mais do que depositou'], signed: savNet, aria: 'Poupança líquida por mês', id: 'poup' })}<div class="legend"><span><i style="background:var(--g)"></i>Reforçou</span><span><i style="background:var(--warn)"></i>Retirou mais do que depositou</span></div></div>
    <div class="card">${table(['Mês', 'Reforçou?', 'Líquido', 'Depósitos', 'Levant.', 'Saldo'], M.map((m, i) => [m, { html: savNet[i] > 0 ? '<span class="yes">Sim</span>' : '<span class="no">Não</span>' }, sgn(savNet[i]), eur(D.savDep[i]), eur(D.savWd[i]), eur(D.savBal[i])]), ['', '', 'n', 'n', 'n', 'n'])}</div>
    <p class="note"><b>Resultado:</b> líquido de ${sgn(totSav)} em ${n} meses, com reforço em ${pos} (${esc(posNames)}).</p><p class="note">${esc(D.savNote)}</p></section>`;
-  h += `<section id="notas"><h2>Notas sobre os dados</h2><div class="card"><ul class="ins">${D.notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section><footer>Dados cifrados no dispositivo. Esta app não envia nada para fora.</footer>`;
+  h += `<section id="notas"><h2>Notas sobre os dados</h2><div class="card"><ul class="ins">${D.notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div><footer>Dados cifrados no dispositivo. Esta app não envia nada para fora. A sessão neste aparelho dura 30 dias; «Sair» apaga-a.</footer></section></div>`;
   hideChartTip();
-  const app = $('app'); app.innerHTML = h; app.hidden = false; $('lock').hidden = true;
-  document.body.classList.add('is-open');
+  const app = $('app'); app.innerHTML = h;
   syncThemeButtons();
-  $('out').onclick = () => location.reload();
-  const links = [...document.querySelectorAll('#nav a')], secs = S.map((s) => $(s[0]));
-  addEventListener('scroll', () => { let k = 0; secs.forEach((s, i) => { if (s.getBoundingClientRect().top < 140) k = i; }); links.forEach((a, i) => a.classList.toggle('on', i === k)); }, { passive: true });
+  wirePages(S);
+}
+
+function wirePages(S) {
+  const deck = $('deck');
+  const secs = [...deck.querySelectorAll(':scope > section')];
+  const links = [...document.querySelectorAll('#nav a')];
+  const dots = [...document.querySelectorAll('#dots .dot')];
+  const setCurrent = (id) => {
+    links.forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#' + id));
+    dots.forEach((d) => {
+      const on = d.getAttribute('data-sec') === id;
+      d.classList.toggle('on', on);
+      d.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  };
+  const goTo = (id, smooth) => {
+    const el = $(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant', inline: 'start', block: 'nearest' });
+  };
+  links.forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); goTo(a.getAttribute('href').slice(1), true); }));
+  dots.forEach((d) => d.addEventListener('click', () => goTo(d.getAttribute('data-sec'), true)));
+  $('out').onclick = () => { lockAgain(); };
+  const io = new IntersectionObserver((entries) => {
+    const vis = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+    if (vis) setCurrent(vis.target.id);
+  }, { root: deck, threshold: [0.4, 0.6, 0.8] });
+  secs.forEach((s) => io.observe(s));
 }
 
 $('f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const b = $('go'), er = $('err'); b.disabled = true; b.textContent = 'A abrir…'; er.hidden = true;
   try {
-    const res = await fetch('data.enc.json'); if (!res.ok) throw new Error('net');
-    const j = await res.json();
-    let D;
-    try { D = await decrypt($('pw').value, j); } catch (x) { er.textContent = 'Palavra-passe errada.'; er.hidden = false; return; }
-    $('pw').value = ''; render(D);
+    const j = await loadEnc();
+    let out;
+    try { out = await deriveAndDecrypt($('pw').value, j); } catch (x) { er.textContent = 'Palavra-passe errada.'; er.hidden = false; return; }
+    try { await saveSessionKey(out.key); } catch (x) {}
+    await openReport(out.D);
   } catch (x) { er.textContent = 'Não consegui carregar os dados. Tenta de novo.'; er.hidden = false; }
   finally { b.disabled = false; b.textContent = 'Abrir'; }
 });
@@ -252,6 +386,16 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') hideChartTip();
   else if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('c-hit')) { e.preventDefault(); showChartTip(e.target); }
+  else if (document.body.classList.contains('is-open') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+    const deck = $('deck'); if (!deck) return;
+    const secs = [...deck.querySelectorAll(':scope > section')];
+    const dr = deck.getBoundingClientRect();
+    const i = secs.findIndex((sec) => Math.abs(sec.getBoundingClientRect().left - dr.left) < dr.width / 2);
+    const j = i + (e.key === 'ArrowRight' ? 1 : -1);
+    if (j < 0 || j >= secs.length) return;
+    e.preventDefault();
+    secs[j].scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+  }
 });
 document.addEventListener('scroll', hideChartTip, { passive: true, capture: true });
 
@@ -286,3 +430,15 @@ try {
 syncThemeButtons();
 
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+
+(async () => {
+  try {
+    const key = await loadSessionKey();
+    if (key) {
+      const D = await decryptWithKey(key, await loadEnc());
+      await openReport(D);
+      return;
+    }
+  } catch (e) { await deleteSessionKey(); }
+  showLock();
+})();

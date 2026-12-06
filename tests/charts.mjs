@@ -15,6 +15,11 @@ ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && pend.has(d.id)
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const ev = async (expr) => (await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result.result.value;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function goSection(id) {
+  await ev(`document.getElementById(${JSON.stringify(id)}).scrollIntoView({behavior:'instant',inline:'start',block:'nearest'})`);
+  await sleep(300);
+}
+
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 
 async function setTheme(t) {
@@ -67,6 +72,7 @@ await sleep(1200);
 console.log('unlock ->', await unlock());
 console.log('hits', await ev(`JSON.stringify({meses:[...document.querySelectorAll('#meses .c-hit')].length, wd:[...document.querySelectorAll('#quando .c-hit')].length, poup:[...document.querySelectorAll('#poupanca .c-hit')].length, svgs:[...document.querySelectorAll('svg.chart')].length})`));
 
+await goSection('meses');
 // Mês a mês: junho (índice 5) — gasto + crédito
 console.log('jun light', await tapHit('#meses .c-hit[data-g="meses-5"]'));
 await shot('meses-jun-light');
@@ -77,20 +83,25 @@ await sleep(150);
 console.log('fora fecha', await tipInfo());
 
 // dia da semana: sábado (índice 5)
+await goSection('quando');
 console.log('sab light', await tapHit('#quando .c-hit[data-g="wd-5"]'));
 await shot('quando-sab-light');
 
 // poupança junho (índice 5) — retirou
+await goSection('poupanca');
 console.log('poup jun light', await tapHit('#poupanca .c-hit[data-g="poup-5"]'));
 await shot('poupanca-jun-light');
 
 // tema escuro, mesmos toques
 await ev(`document.querySelector('#meses h2').click()`);
 await setTheme('dark');
+await goSection('meses');
 console.log('jun dark', await tapHit('#meses .c-hit[data-g="meses-5"]'));
 await shot('meses-jun-dark');
+await goSection('quando');
 console.log('sab dark', await tapHit('#quando .c-hit[data-g="wd-5"]'));
 await shot('quando-sab-dark');
+await goSection('poupanca');
 console.log('poup jun dark', await tapHit('#poupanca .c-hit[data-g="poup-5"]'));
 await shot('poupanca-jun-dark');
 // jan poupança (reforçou), barra pequena
@@ -99,13 +110,16 @@ await shot('poupanca-jan-dark');
 
 // Coverflex: entrou/saiu (novembro, índice 10) e cruzamento (julho, índice 6), claro e escuro
 await setTheme('light');
+await goSection('coverflex');
 console.log('cf nov light', await tapHit('#coverflex .c-hit[data-g="cfm-10"]'));
 await shot('coverflex-nov-light');
 console.log('cf cruz jul light', await tapHit('#coverflex .c-hit[data-g="cfx-6"]'));
 await setTheme('dark');
 console.log('cf nov dark', await tapHit('#coverflex .c-hit[data-g="cfm-10"]'));
 await shot('coverflex-nov-dark');
+await goSection('continente');
 console.log('cont nov dark (3 etiquetas)', await tapHit('#continente .c-hit[data-g="cnt-10"]'));
+await goSection('meses');
 console.log('meses nov dark (3 etiquetas)', await tapHit('#meses .c-hit[data-g="meses-10"]'));
 console.log('hits cf', await ev(`document.querySelectorAll('#coverflex .c-hit').length`));
 
