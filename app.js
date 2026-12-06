@@ -49,7 +49,24 @@ function columns(labels, vals, hi, opt = {}) {
     o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${i === hi ? 'var(--g)' : 'var(--bar-alt)'}"/>`;
     o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="var(--ink)">${Math.round(vals[i]).toLocaleString('pt-PT')}</text>`;
     o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="var(--mut)">${esc(l.slice(0, 3))}</text>`;
-    o += `<rect class="c-hit" data-g="${g}" data-title="${esc(l)}" data-rows="Cartão::${esc(eur(vals[i]))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + eur(vals[i]))}" x="${(i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
+    o += `<rect class="c-hit" data-g="${g}" data-title="${esc(l)}" data-rows="${esc(opt.name || 'Cartão')}::${esc(eur(vals[i]))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + eur(vals[i]))}" x="${(i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
+  });
+  return o + '</svg>';
+}
+function pairColumns(labels, series, colors, opt = {}) {
+  const W = 340, H = 200, pl = 8, pr = 8, pt = 22, pb = 24, k = series.length, names = opt.names || [], gid = opt.id || 'p';
+  const max = Math.max(...series.flat()) * 1.08, bw = (W - pl - pr) / labels.length, sw = bw * .8 / k;
+  let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
+  labels.forEach((l, i) => {
+    const g = gid + '-' + i, x0 = pl + i * bw + bw * .1, rows = [];
+    series.forEach((s_, j) => {
+      const h = s_[i] / max * (H - pt - pb), x = x0 + j * sw, y = H - pb - h;
+      if (h > 0) o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(sw - 1).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${colors[j]}"/>`;
+      rows.push((names[j] || 'Valor') + '::' + eur(s_[i]));
+    });
+    if (opt.net) rows.push('Diferença::' + sgn(opt.net[i]));
+    o += `<text x="${(x0 + bw * .4).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="var(--mut)">${esc(l)}</text>`;
+    o += `<rect class="c-hit" data-g="${g}" data-title="${esc(l)}" data-rows="${esc(rows.join('||'))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + rows.join(', ').replace(/::/g, ' '))}" x="${(pl + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
   });
   return o + '</svg>';
 }
@@ -72,30 +89,30 @@ function table(cols, rows, align) {
 function render(D) {
   const M = D.months, n = M.length;
   const spend = M.map((_, i) => D.spendEx[i] + D.credit[i]);
-  const hasOther = !!(D.totalOther > 0);
+  const hasOther = !!(D.totalOther > 0 || D.totalCoverflex > 0), hasCf = !!(D.totalCoverflex > 0);
   const totAll = sum(spend), credTot = sum(D.credit), credM = M[D.credit.findIndex((v) => v > 0)] || '', savNet = D.savDep.map((d, i) => r2(d - D.savWd[i])), totSav = r2(sum(savNet)), pos = savNet.filter((v) => v > 0).length;
   const posNames = M.filter((_, i) => savNet[i] > 0).join(', ');
   const S = [
-    ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'], ...(D.continente ? [['continente', 'Continente']] : []),
+    ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'], ...(D.continente ? [['continente', 'Continente']] : []), ...(D.coverflex ? [['coverflex', 'Coverflex']] : []),
     ...(D.save ? [['poupar', 'Onde poupar']] : []), ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ['poupanca', 'Poupança'], ['notas', 'Notas']];
   let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button id="out">Sair</button></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav></header>`;
   h += `<section id="resumo"><h2>O essencial</h2><div class="metrics">
    <div class="m"><b>${eur(totAll)}</b><span>Gasto total</span><i>inclui o crédito auto de junho</i></div>
-   <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${hasOther ? 'Revolut ' + eur(D.totalRev) + ' + Outro ' + eur(D.totalOther) : (eur(credTot) + (credM ? ' em ' + credM.toLowerCase() : ''))}</i></div>
+   <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${hasOther ? 'Revolut ' + eur(D.totalRev) + (hasCf ? ' + Coverflex ' + eur(D.totalCoverflex) : '') + ' + Outro ' + eur(D.totalOther) : (eur(credTot) + (credM ? ' em ' + credM.toLowerCase() : ''))}</i></div>
    <div class="m"><b>${eur(D.totalEx / n)}</b><span>Média por mês</span><i>sem o crédito, ${n} meses</i></div>
    <div class="m"><b>${sgn(totSav)}</b><span>Poupança: líquido</span><i>reforçada em ${pos} de ${n} meses</i></div></div>
    <div class="card"><ul class="ins">${D.insights.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section>`;
   const monthChart = hasOther
-    ? stackedColumns(M, [D.spendRev, D.spendOther, D.credit], ['var(--g)', 'var(--bar-alt)', 'var(--credit)'], { names: ['Revolut', 'Outro', 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })
-      + `<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span><span><i style="background:var(--bar-alt)"></i>Outro</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div>`
+    ? stackedColumns(M, [D.spendRev, ...(hasCf ? [D.spendCoverflex] : []), D.spendOther, D.credit], ['var(--g)', ...(hasCf ? ['var(--cf)'] : []), 'var(--bar-alt)', 'var(--credit)'], { names: ['Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })
+      + `<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span>${hasCf ? '<span><i style="background:var(--cf)"></i>Coverflex</span>' : ''}<span><i style="background:var(--bar-alt)"></i>Outro</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div>`
     : stackedColumns(M, [D.spendEx, D.credit], ['var(--g)', 'var(--credit)'], { names: ['Gasto do mês', 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })
       + `<div class="legend"><span><i style="background:var(--g)"></i>Gasto do mês</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div>`;
   const monthTable = hasOther
-    ? table(['Mês', 'Total', 'Revolut', 'Outro', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), eur(D.spendRev[i]), eur(D.spendOther[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', 'n', 'n', 'n', 'n'])
+    ? table(['Mês', 'Total', 'Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), eur(D.spendRev[i]), ...(hasCf ? [eur(D.spendCoverflex[i])] : []), eur(D.spendOther[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', ...(hasCf ? ['n'] : []), 'n', 'n', 'n', 'n'])
     : table(['Mês', 'Gasto', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', 'n', 'n']);
   h += `<section id="meses"><h2>Mês a mês</h2><div class="card">${monthChart}</div>
    <div class="card">${monthTable}</div>
-   <p class="note">${esc(D.creditNote)} “Recebido” = transferências de outras pessoas; “Carreg.” = carregamentos próprios.${hasOther ? ' «Outro» = cartão refeição ou cartão pessoal.' : ''}</p></section>`;
+   <p class="note">${esc(D.creditNote)} “Recebido” = transferências de outras pessoas; “Carreg.” = carregamentos próprios.${hasCf ? ' «Coverflex» = cartão refeição Coverflex; «Outro» = outro cartão (pessoal ou outro cartão de refeição). Total = Revolut + Coverflex + Outro.' : hasOther ? ' «Outro» = cartão refeição ou cartão pessoal.' : ''}</p></section>`;
   h += `<section id="categorias"><h2>Para onde vai o dinheiro</h2><div class="card">${hbars(D.cats, D.totalEx)}</div>
    <div class="card">${table(['Categoria', 'Total', 'Pag.', '%'], D.cats.map((c) => [c[0], eur(c[1]), String(c[2]), pct(c[1] / D.totalEx * 100)]), ['w', 'n', 'n', 'n'])}</div>
    <p class="note">Percentagens sobre ${eur(D.totalEx)}, sem a liquidação do crédito. Euros por mês:</p><div class="card">${heat(D.heatRows, M, D.heatVals, Math.max(...D.heatVals.flat()))}</div></section>`;
@@ -104,22 +121,48 @@ function render(D) {
   if (D.continente) {
     const C = D.continente, rt = r2(sum(C.revSpend)), rn = sum(C.revN), inN = sum(C.invN), inA = r2(sum(C.invAmt)), noN = sum(C.noInvN), noA = r2(sum(C.noInvAmt));
     const unN = sum(C.unN), unA = r2(sum(C.unAmt)), cT = r2(sum(C.catsTot.map((c) => c[1])));
-    const totM = C.revSpend.map((v, i) => r2(v + (C.unAmt[i] || 0)));
+    const cf = C.cfAmt || M.map(() => 0), cfN = C.cfN || M.map(() => 0), cfA = r2(sum(cf)), cfC = sum(cfN), hasC = cfC > 0;
+    const totM = C.revSpend.map((v, i) => r2(v + cf[i] + (C.unAmt[i] || 0)));
     const hiC = totM.indexOf(Math.max(...totM));
-    const grand = r2(rt + unA);
+    const grand = r2(rt + cfA + unA);
     h += `<section id="continente"><h2>Continente</h2><div class="metrics">
-   <div class="m"><b>${eur(grand)}</b><span>Total (Revolut + Outro)</span><i>Revolut ${eur(rt)} + Outro ${eur(unA)}</i></div>
+   <div class="m"><b>${eur(grand)}</b><span>Total (${hasC ? 'Revolut + Coverflex + Outro' : 'Revolut + Outro'})</span><i>Revolut ${eur(rt)}${hasC ? ' + Coverflex ' + eur(cfA) : ''} + Outro ${eur(unA)}</i></div>
    <div class="m"><b>${eur(rt)}</b><span>Revolut</span><i>${rn} compras, média ${eur(rt / rn)}</i></div>
-   <div class="m"><b>${eur(unA)}</b><span>Outro</span><i>${unN} compras (refeição ou pessoal)</i></div>
-   <div class="m"><b>${eur(totM[hiC])}</b><span>Mês mais caro</span><i>${esc(M[hiC])}, ${C.revN[hiC] + C.unN[hiC]} compras</i></div></div>
-   <div class="card">${stackedColumns(M, [C.revSpend, C.unAmt], ['var(--g)', 'var(--bar-alt)'], { names: ['Revolut', 'Outro'], aria: 'Gasto no Continente por mês', id: 'cnt' })}<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span><span><i style="background:var(--bar-alt)"></i>Outro</span></div></div>
-   <div class="card">${table(['Mês', 'Revolut', 'Outro', 'Total', 'Nº Revolut', 'Nº Outro'], M.map((m, i) => [m, eur(C.revSpend[i]), eur(C.unAmt[i]), eur(totM[i]), String(C.revN[i]), String(C.unN[i])]), ['', 'n', 'n', 'n', 'n', 'n'])}</div>
-   <p class="note">O que se compra, pelas ${inN + C.otherN + unN} faturas com detalhe (${eur(cT)}; inclui lojas do Cartão Continente como Zippy, Note!, Zu e Wells). ${noN} pagamentos Revolut (${eur(noA)}) não têm fatura no email, por isso ficam de fora destas categorias.</p>
+   ${hasC ? `<div class="m"><b>${eur(cfA)}</b><span>Coverflex</span><i>${cfC} pagamentos (cartão refeição)</i></div>` : ''}
+   <div class="m"><b>${eur(unA)}</b><span>Outro</span><i>${unN} compras (outro cartão)</i></div>
+   <div class="m"><b>${eur(totM[hiC])}</b><span>Mês mais caro</span><i>${esc(M[hiC])}, ${C.revN[hiC] + cfN[hiC] + C.unN[hiC]} compras</i></div></div>
+   <div class="card">${stackedColumns(M, [C.revSpend, ...(hasC ? [cf] : []), C.unAmt], ['var(--g)', ...(hasC ? ['var(--cf)'] : []), 'var(--bar-alt)'], { names: ['Revolut', ...(hasC ? ['Coverflex'] : []), 'Outro'], aria: 'Gasto no Continente por mês', id: 'cnt' })}<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span>${hasC ? '<span><i style="background:var(--cf)"></i>Coverflex</span>' : ''}<span><i style="background:var(--bar-alt)"></i>Outro</span></div></div>
+   <div class="card">${table(['Mês', 'Revolut', ...(hasC ? ['Coverflex'] : []), 'Outro', 'Total', 'Nº'], M.map((m, i) => [m, eur(C.revSpend[i]), ...(hasC ? [eur(cf[i])] : []), eur(C.unAmt[i]), eur(totM[i]), String(C.revN[i] + cfN[i] + C.unN[i])]), ['', 'n', ...(hasC ? ['n'] : []), 'n', 'n', 'n'])}</div>
+   <p class="note">O que se compra, pelas ${inN + C.otherN + cfC + unN} faturas com detalhe (${eur(cT)}; inclui lojas do Cartão Continente como Zippy, Note!, Zu e Wells). ${noN} pagamentos Revolut (${eur(noA)}) não têm fatura no email, por isso ficam de fora destas categorias.</p>
    <div class="card">${hbars(C.catsTot, cT)}</div>
    <p class="note">Quando a fatura e o pagamento Revolut são o mesmo (mesmo valor, mesma data), conta um só registo: o do extrato. A fatura só acrescenta as categorias.</p>
+   ${hasC ? `<h3>Coverflex</h3><div class="card"><div class="metrics"><div class="m"><b>${cfC}</b><span>Pagamentos</span><i>com fatura Continente</i></div><div class="m"><b>${eur(cfA)}</b><span>Valor</span><i>conta uma só vez</i></div></div>
+   <p class="note">São faturas Continente pagas com o cartão refeição Coverflex (mesmo valor, mesmo dia, terminal Visa). Contam como «Coverflex», não como «Outro», e não se somam outra vez. Os detalhes do cartão estão na secção Coverflex.</p></div>` : ''}
    <h3>Outro</h3>
-   <div class="card"><div class="metrics"><div class="m"><b>${unN}</b><span>Compras</span><i>cartão refeição ou pessoal</i></div><div class="m"><b>${eur(unA)}</b><span>Valor</span><i>entra nos gastos globais</i></div></div>
-   <p class="note">«Outro» é cartão refeição ou cartão pessoal. A conta Revolut é conjunta, por isso estas compras entram nos totais de gasto, categorias, comerciantes e no calendário. A poupança e o saldo Revolut não mudam${C.zeroN ? '. Há ainda ' + C.zeroN + ' faturas de 0,00 € (pagas com pontos), que não contam' : ''}.</p></div></section>`;
+   <div class="card"><div class="metrics"><div class="m"><b>${unN}</b><span>Compras</span><i>outro cartão (pessoal ou outra refeição)</i></div><div class="m"><b>${eur(unA)}</b><span>Valor</span><i>entra nos gastos globais</i></div></div>
+   <p class="note">«Outro» é uma compra Continente paga com outro cartão (pessoal ou outro cartão de refeição), que não aparece na Revolut${hasC ? ' nem no Coverflex' : ''}. A conta Revolut é conjunta, por isso estas compras entram nos totais de gasto, categorias, comerciantes e no calendário. A poupança e o saldo Revolut não mudam${C.zeroN ? '. Há ainda ' + C.zeroN + ' faturas de 0,00 € (pagas com pontos), que não contam' : ''}.</p></div></section>`;
+  }
+  if (D.coverflex) {
+    const F = D.coverflex, net = M.map((_, i) => r2(F.inM[i] - F.outM[i]));
+    const fN = F.outCount, topM = F.merchants.slice(0, 8), cMax = F.cats.length ? F.cats[0][1] : 1;
+    h += `<section id="coverflex"><h2>Coverflex (cartão refeição)</h2><div class="metrics">
+   <div class="m"><b>${eur(F.inTotal)}</b><span>Entrou</span><i>${F.inCount} carregamentos (subsídio de refeição)</i></div>
+   <div class="m"><b>${eur(F.outTotal)}</b><span>Saiu</span><i>${F.outCount} pagamentos, média ${eur(F.outTotal / F.outCount)}</i></div>
+   <div class="m"><b>${eur(F.balance)}</b><span>Saldo atual</span><i>o que o Coverflex mostra</i></div>
+   <div class="m"><b>${eur(F.matTotal)}</b><span>Já nas faturas Continente</span><i>${F.matCount} pagamentos, contam uma só vez</i></div></div>
+   <p class="note">Os carregamentos são dinheiro do subsídio de refeição a entrar: não são gasto. Só as despesas entram nos totais, com a etiqueta «Coverflex».</p>
+   <div class="card">${pairColumns(M, [F.inM, F.outM], ['var(--g)', 'var(--cf)'], { names: ['Entrou', 'Saiu'], net, aria: 'Coverflex: entrou e saiu por mês', id: 'cfm' })}<div class="legend"><span><i style="background:var(--g)"></i>Entrou (carregamentos)</span><span><i style="background:var(--cf)"></i>Saiu (despesas)</span></div></div>
+   <div class="card">${table(['Mês', 'Entrou', 'Saiu', 'Diferença', 'Saldo no fim', 'Pag.'], M.map((m, i) => [m, eur(F.inM[i]), eur(F.outM[i]), sgn(net[i]), eur(F.balEnd[i]), String(F.outN[i])]), ['', 'n', 'n', 'n', 'n', 'n'])}</div>
+   <p class="note">Total jan–nov: entrou ${eur(F.inTotal)}, saiu ${eur(F.outTotal)}, diferença ${sgn(r2(F.inTotal - F.outTotal))}. O saldo de cada mês é uma estimativa (o Coverflex não dá o saldo por movimento): parte do saldo atual de ${eur(F.balance)} e desfaz os movimentos${F.dec.outAmt ? ', incluindo ' + eur(F.dec.outAmt) + ' gastos em dezembro (até 4 dez), fora do período do relatório' : ''}.</p>
+   <h3>Onde foi o dinheiro</h3>
+   <div class="card">${hbars(F.cats, F.outTotal)}</div>
+   <div class="card">${table(['Categoria', 'Total', 'Pag.', '%'], F.cats.map((c) => [c[0], eur(c[1]), String(c[2]), pct(c[1] / F.outTotal * 100)]), ['w', 'n', 'n', 'n'])}</div>
+   <div class="card">${table(['Comerciante', 'Total', 'Pag.', 'Média'], topM.map((m) => [m[0], eur(m[1]), String(m[2]), eur(m[1] / m[2])]), ['w', 'n', 'n', 'n'])}</div>
+   <h3>Cruzamento com as faturas Continente</h3>
+   <div class="card">${stackedColumns(M, [F.matM, F.unM], ['var(--bar-alt)', 'var(--cf)'], { names: ['Com fatura Continente (conta uma vez)', 'Sem fatura (soma aos gastos)'], aria: 'Despesa Coverflex com e sem fatura Continente', id: 'cfx' })}<div class="legend"><span><i style="background:var(--bar-alt)"></i>Com fatura Continente</span><span><i style="background:var(--cf)"></i>Sem fatura</span></div></div>
+   <div class="card"><div class="metrics"><div class="m"><b>${eur(F.matTotal)}</b><span>Com fatura</span><i>${F.matCount} pagamentos já contados nas faturas</i></div><div class="m"><b>${eur(F.unTotal)}</b><span>Sem fatura</span><i>${F.unCount} pagamentos somados aos gastos</i></div></div></div>
+   <p class="note">Cada despesa Coverflex foi cruzada com as faturas Continente que não tinham pagamento Revolut: mesmo valor, no dia da fatura ou até 2 dias depois, e terminal Visa quando a fatura o mostra (${F.visaConfirmed} de ${F.matCount} confirmados). Quando coincidem, a fatura passa de «Outro» para «Coverflex» e não se soma outra vez.${F.partialStays.length ? ' Uma fatura foi paga em dois cartões: a parcela Coverflex mudou de etiqueta e os ' + eur(F.outroStays) + ' restantes ficam como «Outro».' : ''}</p>
+   <p class="note">${F.noInvoiceContinente.length} pagamentos «Continente» no Coverflex (${eur(r2(F.noInvoiceContinente.reduce((a, b) => a + b[1], 0)))}) não têm fatura no email e entram como gasto Coverflex em supermercado. ${F.flags.length ? 'Alertas: ' + F.flags.length + ' despesa(s) poderiam casar com uma fatura já emparelhada com a Revolut; não se mudou nada.' : 'Nenhuma despesa Coverflex podia casar com uma fatura já emparelhada com a Revolut, por isso nada ficou por decidir.'}</p></section>`;
   }
   if (D.save) {
     const V = D.save, easyN = V.items.filter((i) => i.kind === 'fácil').length, habN = V.items.filter((i) => i.kind === 'hábitos').length;
@@ -136,7 +179,7 @@ function render(D) {
   }
   h += `<section id="quando"><h2>Quando gasto</h2><div class="card">${columns(D.weekdays, D.wdSpend, 5, { aria: 'Gasto com cartão por dia da semana', id: 'wd' })}</div>
    <div class="card">${table(['Dia', 'Cartão', 'Compras', 'Média'], D.weekdays.map((d, i) => [d, eur(D.wdSpend[i]), String(D.wdN[i]), eur(D.wdSpend[i] / D.wdN[i])]), ['', 'n', 'n', 'n'])}</div>
-   <p class="note">Pagamentos com cartão por dia da semana, por mês${hasOther ? ' (Revolut e Outro)' : ''}:</p><div class="card">${heat(D.weekdays.map((d) => d.slice(0, 3)), M, D.wdHeat, Math.max(...D.wdHeat.flat()))}</div>
+   <p class="note">Pagamentos com cartão por dia da semana, por mês${hasCf ? ' (Revolut, Coverflex e Outro)' : hasOther ? ' (Revolut e Outro)' : ''}:</p><div class="card">${heat(D.weekdays.map((d) => d.slice(0, 3)), M, D.wdHeat, Math.max(...D.wdHeat.flat()))}</div>
    <div class="card">${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}</div>
    <p class="note">A primeira semana pesa mais (renda, mensalidades e contas). Os extratos não trazem hora, por isso não há análise por hora do dia.</p></section>`;
   h += `<section id="recorrentes"><h2>Pagamentos recorrentes</h2><div class="card">${table(['Pagamento', 'Valor típico', 'Meses', 'Total'], D.recurring, ['w', 'n', 'n', 'n'])}</div></section>`;

@@ -97,4 +97,16 @@ await shot('poupanca-jun-dark');
 console.log('poup jan dark', await tapHit('#poupanca .c-hit[data-g="poup-0"]'));
 await shot('poupanca-jan-dark');
 
+// Coverflex: entrou/saiu (novembro, índice 10) e cruzamento (julho, índice 6), claro e escuro
+await setTheme('light');
+console.log('cf nov light', await tapHit('#coverflex .c-hit[data-g="cfm-10"]'));
+await shot('coverflex-nov-light');
+console.log('cf cruz jul light', await tapHit('#coverflex .c-hit[data-g="cfx-6"]'));
+await setTheme('dark');
+console.log('cf nov dark', await tapHit('#coverflex .c-hit[data-g="cfm-10"]'));
+await shot('coverflex-nov-dark');
+console.log('cont nov dark (3 etiquetas)', await tapHit('#continente .c-hit[data-g="cnt-10"]'));
+console.log('meses nov dark (3 etiquetas)', await tapHit('#meses .c-hit[data-g="meses-10"]'));
+console.log('hits cf', await ev(`document.querySelectorAll('#coverflex .c-hit').length`));
+
 ws.close(); ch.kill();
