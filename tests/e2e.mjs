@@ -191,9 +191,9 @@ const extra = await ev(`(()=>{
 })()`);
 const want = ['resumo','meses','categorias','comerciantes','continente','coverflex','quando','recorrentes','poupar','poupanca','notas'];
 if (JSON.stringify(extra.ids) !== JSON.stringify(want)) fail('ordem das secções errada', extra);
-if (extra.ver !== 'v9.1') fail('a etiqueta de versão não é v9.1', extra);
+if (extra.ver !== 'v9.11') fail('a etiqueta de versão não é v9.11', extra);
 if (!extra.mesCurso || !extra.burger) fail('a secção Coverflex não mostra o mês em curso', extra);
-console.log('v9.1, ordem das secções e mês em curso ok', JSON.stringify(extra));
+console.log('v9.11, ordem das secções e mês em curso ok', JSON.stringify(extra));
 
 await ev(`document.getElementById('out').click()`);
 const afterSair = await waitLock();

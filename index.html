@@ -15,13 +15,16 @@
   document.documentElement.style.colorScheme = t;
   var m = document.querySelector('meta[name="theme-color"]');
   if (m) m.setAttribute('content', t === 'dark' ? '#10241b' : '#0f7b4f');
+  var standalone = (window.navigator.standalone === true)
+    || (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches));
+  if (standalone) document.documentElement.classList.add('standalone');
 })();
 </script>
 <meta name="robots" content="noindex,nofollow">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Report Revolut">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
@@ -39,7 +42,7 @@
     <button id="go" type="submit">Abrir</button>
   </form>
   <p id="err" class="err" role="alert" hidden></p>
-  <p class="ver" id="lock-ver">v9.1</p>
+  <p class="ver" id="lock-ver">v9.11</p>
 </main>
 <div id="app" hidden></div>
 <script src="app.js"></script>
