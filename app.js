@@ -1,5 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
+const APP_VER = 'v9';
 const NB = '\u00A0';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const eur = (n) => { const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
@@ -203,8 +204,8 @@ function render(D) {
   const posNames = M.filter((_, i) => savNet[i] > 0).join(', ');
   const S = [
     ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'], ...(D.continente ? [['continente', 'Continente']] : []), ...(D.coverflex ? [['coverflex', 'Coverflex']] : []),
-    ...(D.save ? [['poupar', 'Onde poupar']] : []), ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ['poupanca', 'Poupança'], ['notas', 'Notas']];
-  let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button type="button" id="out">Sair</button></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav><div class="dots" id="dots" role="tablist" aria-label="Páginas do relatório">${S.map((s, i) => `<button type="button" class="dot${i ? '' : ' on'}" data-sec="${s[0]}" role="tab" aria-selected="${i ? 'false' : 'true'}" aria-label="${esc(s[1])}"></button>`).join('')}</div></header><div id="deck">`;
+    ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ...(D.save ? [['poupar', 'Onde poupar']] : []), ['poupanca', 'Poupança'], ['notas', 'Notas']];
+  let h = `<header class="top"><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button type="button" id="out">Sair</button><span class="ver" title="versão da app">${APP_VER}</span></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav><div class="dots" id="dots" role="tablist" aria-label="Páginas do relatório">${S.map((s, i) => `<button type="button" class="dot${i ? '' : ' on'}" data-sec="${s[0]}" role="tab" aria-selected="${i ? 'false' : 'true'}" aria-label="${esc(s[1])}"></button>`).join('')}</div></header><div id="deck">`;
   h += `<section id="resumo"><h2>O essencial</h2><div class="metrics">
    <div class="m"><b>${eur(totAll)}</b><span>Gasto total</span><i>inclui o crédito auto de junho</i></div>
    <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${hasOther ? 'Revolut ' + eur(D.totalRev) + (hasCf ? ' + Coverflex ' + eur(D.totalCoverflex) : '') + ' + Outro ' + eur(D.totalOther) : (eur(credTot) + (credM ? ' em ' + credM.toLowerCase() : ''))}</i></div>
@@ -262,7 +263,23 @@ function render(D) {
    <p class="note">Os carregamentos são dinheiro do subsídio de refeição a entrar: não são gasto. Só as despesas entram nos totais, com a etiqueta «Coverflex».</p>
    <div class="card">${pairColumns(M, [F.inM, F.outM], ['var(--g)', 'var(--cf)'], { names: ['Entrou', 'Saiu'], net, aria: 'Coverflex: entrou e saiu por mês', id: 'cfm' })}<div class="legend"><span><i style="background:var(--g)"></i>Entrou (carregamentos)</span><span><i style="background:var(--cf)"></i>Saiu (despesas)</span></div></div>
    <div class="card">${table(['Mês', 'Entrou', 'Saiu', 'Diferença', 'Saldo no fim', 'Pag.'], M.map((m, i) => [m, eur(F.inM[i]), eur(F.outM[i]), sgn(net[i]), eur(F.balEnd[i]), String(F.outN[i])]), ['', 'n', 'n', 'n', 'n', 'n'])}</div>
-   <p class="note">Total jan–nov: entrou ${eur(F.inTotal)}, saiu ${eur(F.outTotal)}, diferença ${sgn(r2(F.inTotal - F.outTotal))}. O saldo de cada mês é uma estimativa (o Coverflex não dá o saldo por movimento): parte do saldo atual de ${eur(F.balance)} e desfaz os movimentos${F.dec.outAmt ? ', incluindo ' + eur(F.dec.outAmt) + ' gastos em dezembro (até 4 dez), fora do período do relatório' : ''}.</p>
+   <p class="note">Total jan–nov: entrou ${eur(F.inTotal)}, saiu ${eur(F.outTotal)}, diferença ${sgn(r2(F.inTotal - F.outTotal))}. O saldo de cada mês é uma estimativa (o Coverflex não dá o saldo por movimento): parte do saldo atual de ${eur(F.balance)} e desfaz os movimentos.</p>
+   ${(() => {
+     const dec = F.dec; if (!dec || !(dec.inAmt || dec.outAmt || (dec.items && dec.items.length))) return '';
+     const title = dec.title || 'Mês em curso';
+     const rows = (dec.items || []).map((r) => {
+       const iso = r[0], name = r[1], amt = r[2], kind = r[3] || (amt && dec.inAmt ? '' : 'out');
+       const [y, m, d] = iso.split('-');
+       return [d + '/' + m, name + (kind === 'in' ? ' (carregamento)' : ''), kind === 'in' ? sgn(amt) : eur(amt)];
+     });
+     return `<h3>${esc(title)}</h3>
+   <p class="note">Ainda não há extrato Revolut deste mês, por isso estes movimentos Coverflex não entram nos totais jan–nov. O saldo atual já os inclui.</p>
+   <div class="card"><div class="metrics">
+   <div class="m"><b>${eur(dec.inAmt || 0)}</b><span>Entrou até hoje</span><i>${dec.inN || 0} carregamentos</i></div>
+   <div class="m"><b>${eur(dec.outAmt || 0)}</b><span>Saiu até hoje</span><i>${dec.outN || rows.length} pagamentos</i></div>
+   <div class="m"><b>${eur(F.balance)}</b><span>Saldo atual</span><i>o que o Coverflex mostra</i></div></div>
+   ${table(['Data', 'Movimento', 'Valor'], rows, ['', 'w', 'n'])}</div>`;
+   })()}
    <h3>Onde foi o dinheiro</h3>
    <div class="card">${hbars(F.cats, F.outTotal)}</div>
    <div class="card">${table(['Categoria', 'Total', 'Pag.', '%'], F.cats.map((c) => [c[0], eur(c[1]), String(c[2]), pct(c[1] / F.outTotal * 100)]), ['w', 'n', 'n', 'n'])}</div>
@@ -273,6 +290,12 @@ function render(D) {
    <p class="note">Cada despesa Coverflex foi cruzada com as faturas Continente que não tinham pagamento Revolut: mesmo valor, no dia da fatura ou até 2 dias depois, e terminal Visa quando a fatura o mostra (${F.visaConfirmed} de ${F.matCount} confirmados). Quando coincidem, a fatura passa de «Outro» para «Coverflex» e não se soma outra vez.${F.partialStays.length ? ' Uma fatura foi paga em dois cartões: a parcela Coverflex mudou de etiqueta e os ' + eur(F.outroStays) + ' restantes ficam como «Outro».' : ''}</p>
    <p class="note">${F.noInvoiceContinente.length} pagamentos «Continente» no Coverflex (${eur(r2(F.noInvoiceContinente.reduce((a, b) => a + b[1], 0)))}) não têm fatura no email e entram como gasto Coverflex em supermercado. ${F.flags.length ? 'Alertas: ' + F.flags.length + ' despesa(s) poderiam casar com uma fatura já emparelhada com a Revolut; não se mudou nada.' : 'Nenhuma despesa Coverflex podia casar com uma fatura já emparelhada com a Revolut, por isso nada ficou por decidir.'}</p></section>`;
   }
+  h += `<section id="quando"><h2>Quando gasto</h2><div class="card">${columns(D.weekdays, D.wdSpend, 5, { aria: 'Gasto com cartão por dia da semana', id: 'wd' })}</div>
+   <div class="card">${table(['Dia', 'Cartão', 'Compras', 'Média'], D.weekdays.map((d, i) => [d, eur(D.wdSpend[i]), String(D.wdN[i]), eur(D.wdSpend[i] / D.wdN[i])]), ['', 'n', 'n', 'n'])}</div>
+   <p class="note">Pagamentos com cartão por dia da semana, por mês${hasCf ? ' (Revolut, Coverflex e Outro)' : hasOther ? ' (Revolut e Outro)' : ''}:</p><div class="card">${heat(D.weekdays.map((d) => d.slice(0, 3)), M, D.wdHeat, Math.max(...D.wdHeat.flat()))}</div>
+   <div class="card">${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}</div>
+   <p class="note">A primeira semana pesa mais (renda, mensalidades e contas). Os extratos não trazem hora, por isso não há análise por hora do dia.</p></section>`;
+  h += `<section id="recorrentes"><h2>Pagamentos recorrentes</h2><div class="card">${table(['Pagamento', 'Valor típico', 'Meses', 'Total'], D.recurring, ['w', 'n', 'n', 'n'])}</div></section>`;
   if (D.save) {
     const V = D.save, easyN = V.items.filter((i) => i.kind === 'fácil').length, habN = V.items.filter((i) => i.kind === 'hábitos').length;
     h += `<section id="poupar"><h2>Onde poupar</h2><div class="metrics">
@@ -286,16 +309,10 @@ function render(D) {
    ${V.items.map((i) => `<div class="card"><p class="note"><b>${i.rank}. ${esc(i.name)}</b> · ${esc(i.kind)}<br>${esc(i.tip)} ${esc(i.assum)}</p></div>`).join('')}
    <p class="note">${V.notes.map((t) => esc(t)).join(' ')}</p></section>`;
   }
-  h += `<section id="quando"><h2>Quando gasto</h2><div class="card">${columns(D.weekdays, D.wdSpend, 5, { aria: 'Gasto com cartão por dia da semana', id: 'wd' })}</div>
-   <div class="card">${table(['Dia', 'Cartão', 'Compras', 'Média'], D.weekdays.map((d, i) => [d, eur(D.wdSpend[i]), String(D.wdN[i]), eur(D.wdSpend[i] / D.wdN[i])]), ['', 'n', 'n', 'n'])}</div>
-   <p class="note">Pagamentos com cartão por dia da semana, por mês${hasCf ? ' (Revolut, Coverflex e Outro)' : hasOther ? ' (Revolut e Outro)' : ''}:</p><div class="card">${heat(D.weekdays.map((d) => d.slice(0, 3)), M, D.wdHeat, Math.max(...D.wdHeat.flat()))}</div>
-   <div class="card">${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}</div>
-   <p class="note">A primeira semana pesa mais (renda, mensalidades e contas). Os extratos não trazem hora, por isso não há análise por hora do dia.</p></section>`;
-  h += `<section id="recorrentes"><h2>Pagamentos recorrentes</h2><div class="card">${table(['Pagamento', 'Valor típico', 'Meses', 'Total'], D.recurring, ['w', 'n', 'n', 'n'])}</div></section>`;
   h += `<section id="poupanca"><h2>Poupança</h2><div class="card">${stackedColumns(M, [savNet.map((v) => Math.max(v, 0)), savNet.map((v) => Math.max(-v, 0))], ['var(--g)', 'var(--warn)'], { names: ['Reforçou', 'Retirou mais do que depositou'], signed: savNet, aria: 'Poupança líquida por mês', id: 'poup' })}<div class="legend"><span><i style="background:var(--g)"></i>Reforçou</span><span><i style="background:var(--warn)"></i>Retirou mais do que depositou</span></div></div>
    <div class="card">${table(['Mês', 'Reforçou?', 'Líquido', 'Depósitos', 'Levant.', 'Saldo'], M.map((m, i) => [m, { html: savNet[i] > 0 ? '<span class="yes">Sim</span>' : '<span class="no">Não</span>' }, sgn(savNet[i]), eur(D.savDep[i]), eur(D.savWd[i]), eur(D.savBal[i])]), ['', '', 'n', 'n', 'n', 'n'])}</div>
    <p class="note"><b>Resultado:</b> líquido de ${sgn(totSav)} em ${n} meses, com reforço em ${pos} (${esc(posNames)}).</p><p class="note">${esc(D.savNote)}</p></section>`;
-  h += `<section id="notas"><h2>Notas sobre os dados</h2><div class="card"><ul class="ins">${D.notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div><footer>Dados cifrados no dispositivo. Esta app não envia nada para fora. A sessão neste aparelho dura 30 dias; «Sair» apaga-a.</footer></section></div>`;
+  h += `<section id="notas"><h2>Notas sobre os dados</h2><div class="card"><ul class="ins">${D.notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div><footer>Dados cifrados no dispositivo. Esta app não envia nada para fora. A sessão neste aparelho dura 30 dias; «Sair» apaga-a. ${APP_VER}</footer></section></div>`;
   hideChartTip();
   const app = $('app'); app.innerHTML = h;
   syncThemeButtons();
@@ -428,8 +445,24 @@ try {
   });
 } catch (e) {}
 syncThemeButtons();
+(function(){ const v = $('lock-ver'); if (v) v.textContent = APP_VER; })();
 
-if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+if ('serviceWorker' in navigator) {
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  });
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      const poke = () => { if (document.visibilityState !== 'hidden') reg.update().catch(() => {}); };
+      addEventListener('visibilitychange', poke);
+      addEventListener('focus', poke);
+      poke();
+    }).catch(() => {});
+  });
+}
 
 (async () => {
   try {

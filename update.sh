@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Uso: APP_PASSWORD=... ./update.sh <novo-data.json> ["mensagem de commit"]
-# Recifra os dados, faz commit e (se houver remoto git configurado) publica.
+# Uso: APP_PASSWORD=... ./update.sh [--new-salt] <novo-data.json> ["mensagem de commit"]
+# Recifra os dados (reutiliza o salt, salvo --new-salt), faz commit e publica.
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -n "${APP_PASSWORD:-}" ] || { echo "Falta APP_PASSWORD no ambiente" >&2; exit 2; }
-[ -f "${1:-}" ] || { echo "Uso: ./update.sh <novo-data.json> [mensagem]" >&2; exit 2; }
+ENC_FLAGS=()
+if [ "${1:-}" = "--new-salt" ]; then ENC_FLAGS+=(--new-salt); shift; fi
+[ -f "${1:-}" ] || { echo "Uso: ./update.sh [--new-salt] <novo-data.json> [mensagem]" >&2; exit 2; }
 node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$1"
-node encrypt.mjs "$1" data.enc.json
+node encrypt.mjs "${ENC_FLAGS[@]}" "$1" data.enc.json
 # verifica que decifra bem
 node decrypt.mjs data.enc.json /tmp/.gastos-check.json >/dev/null && rm -f /tmp/.gastos-check.json
 git add -A >/dev/null

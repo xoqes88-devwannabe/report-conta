@@ -2,7 +2,7 @@
 
 Web app estática e instalável (PT-PT) com o relatório da conta. Os dados vivem **só cifrados** em `data.enc.json`
 (AES-256-GCM, chave PBKDF2-SHA256 com 600 000 iterações e salt aleatório, palavra-passe em `APP_PASSWORD`). O browser decifra com WebCrypto.
-Sem dependências nem CDN. Funciona offline (service worker guarda a shell e o ficheiro cifrado). Depois de uma palavra-passe certa, a sessão fica neste aparelho 30 dias (a chave AES-GCM, não extraível, fica no IndexedDB; a palavra-passe nunca é gravada). «Sair» apaga a sessão. Se os dados forem recifrados (mesmo com a mesma palavra-passe, o `update.sh` gera um salt novo), a chave guardada deixa de servir e o ecrã de login volta a aparecer — é o esperado.
+Sem dependências nem CDN. Funciona offline (service worker guarda a shell e o ficheiro cifrado). A app procura sozinha uma versão nova ao abrir e quando volta para o primeiro plano (`updateViaCache: 'none'`); se houver uma, recarrega uma vez. A versão aparece junto de «Sair» (por exemplo v9). Depois de uma palavra-passe certa, a sessão fica neste aparelho 30 dias (a chave AES-GCM, não extraível, fica no IndexedDB; a palavra-passe nunca é gravada). «Sair» apaga a sessão. Quando os dados se atualizam (por exemplo o sync Coverflex de 3 em 3 dias), o `update.sh` reutiliza o salt: a sessão no telemóvel continua válida e o relatório abre sem pedir a palavra-passe. O login só volta a aparecer ao fim de 30 dias, depois de «Sair», ou se a palavra-passe mudar (aí usa-se `./update.sh --new-salt`).
 
 ## Publicação
 
@@ -21,10 +21,10 @@ Sem dependências nem CDN. Funciona offline (service worker guarda a shell e o f
 2. Acrescentar o novo mês a cada array (todos têm 1 valor por mês, na ordem de `months`) e atualizar `months`, `period`, `updated`,
    `totalEx`, `cats`, `merchants`, `biggest`, `wdSpend`, `wdN`, `wdHeat`, `heatVals`, `bucket*`, `recurring`, `insights`, `notes`.
    Esquema: usar o JSON decifrado como modelo (não versionar o texto claro neste repositório).
-3. `APP_PASSWORD=… ./update.sh /caminho/para/data.json "Dados de <mês>"` — recifra, valida a decifragem, faz commit e `git push` para `origin` (o remoto aponta para este repositório). O GitHub Pages atualiza sozinho.
+3. `APP_PASSWORD=… ./update.sh /caminho/para/data.json "Dados de <mês>"` — recifra (reutiliza o salt, IV novo), valida a decifragem, faz commit e `git push` para `origin`. O GitHub Pages atualiza sozinho. Se a palavra-passe mudar: `./update.sh --new-salt ...`.
 4. O service worker vai buscar o `data.enc.json` novo à rede primeiro; em caso de falha, usa a cópia em cache.
 5. Se mudares o código da app, sobe a versão da cache em `sw.js` (`report-shell-vN`).
-6. Depois de recifrar (`update.sh` gera sempre um salt novo), a sessão guardada no telemóvel deixa de decifrar e o login aparece de novo. É o esperado; volta a meter a palavra-passe. O mesmo acontece se mudares a palavra-passe.
+6. A sessão no telemóvel sobrevive às atualizações de dados. Só é preciso voltar a entrar depois de 30 dias, de «Sair», ou de uma mudança de palavra-passe (`--new-salt`).
 
 Nunca escrever o JSON em texto claro dentro desta pasta nem imprimir `APP_PASSWORD` / `REVOLUT_PDF_PASSWORD`.
 

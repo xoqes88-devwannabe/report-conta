@@ -182,6 +182,19 @@ if (off.lockVisible) fail('offline mostrou o login apesar da sessão', off);
 console.log('offline, sessão válida -> relatório direto | título:', await ev('document.title'));
 
 await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+const extra = await ev(`(()=>{
+  const ids=[...document.querySelectorAll('#deck > section')].map((s)=>s.id);
+  const ver=(document.querySelector('header.top .ver')||{}).textContent||'';
+  const cf=document.getElementById('coverflex');
+  const t=cf?cf.innerText:'';
+  return { ids, ver: ver.trim(), mesCurso: /m[êe]s em curso/i.test(t), burger: /Burger King/.test(t), saldo: /30,96/.test(t) };
+})()`);
+const want = ['resumo','meses','categorias','comerciantes','continente','coverflex','quando','recorrentes','poupar','poupanca','notas'];
+if (JSON.stringify(extra.ids) !== JSON.stringify(want)) fail('ordem das secções errada', extra);
+if (extra.ver !== 'v9') fail('a etiqueta de versão não é v9', extra);
+if (!extra.mesCurso || !extra.burger) fail('a secção Coverflex não mostra o mês em curso', extra);
+console.log('v9, ordem das secções e mês em curso ok', JSON.stringify(extra));
+
 await ev(`document.getElementById('out').click()`);
 const afterSair = await waitLock();
 if (!afterSair) fail('«Sair» não trouxe o ecrã de login', await state());

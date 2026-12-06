@@ -88,3 +88,7 @@ svg.chart .c-hit.c-on{fill:rgba(127,127,127,.14)}
 .chart-tip .t-row strong{font-variant-numeric:tabular-nums;color:var(--g);font-weight:650}
 .chart-tip .t-row strong.neg{color:var(--warn)}
 section h3{font-size:15px;margin:18px 2px 8px}
+
+.ver{font-size:11px;font-weight:600;letter-spacing:.04em;opacity:.8;line-height:1}
+header.top .ver{color:#fff;padding:0 2px}
+.lock .ver{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 18px);left:0;right:0;margin:0;text-align:center;font-size:12px;opacity:.7;color:var(--lock-fg)}
