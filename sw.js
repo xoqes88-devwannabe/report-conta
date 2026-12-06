@@ -1,4 +1,4 @@
-const V = 'report-shell-v9.11';
+const V = 'report-shell-v9.1.1';
 const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'data.enc.json'];
 
 self.addEventListener('install', (e) => {
