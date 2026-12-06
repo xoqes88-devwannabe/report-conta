@@ -131,7 +131,7 @@ if (!good) fail('palavra-passe certa não abriu o relatório', await state());
 if (good.lockVisible || good.lockDisplay !== 'none' || good.lockHeight) fail('o login continua visível ou com altura depois de abrir', good);
 if (good.scrollY !== 0 || good.deckLeft !== 0 || good.firstTop !== 0) fail('não abriu no topo da primeira secção', good);
 if (good.firstId !== 'resumo' || good.resumoLeft > 20) fail('a primeira secção não está à vista', good);
-if (good.headerTop == null || good.headerTop > 40) fail('há um vão acima do relatório (o login ainda ocupa espaço)', good);
+if (good.headerTop == null || good.headerTop < 40) fail('o título não ficou abaixo do espaçador do topo', good);
 if (good.resumoTop < 40) fail('o cabeçalho não está visível no topo', good);
 if (good.hasPw) fail('a palavra-passe aparece no DOM', good);
 if (good.navOn !== '#resumo') fail('a navegação não aponta para a primeira secção', good);
@@ -191,9 +191,9 @@ const extra = await ev(`(()=>{
 })()`);
 const want = ['resumo','meses','categorias','comerciantes','continente','coverflex','quando','recorrentes','poupar','poupanca','notas'];
 if (JSON.stringify(extra.ids) !== JSON.stringify(want)) fail('ordem das secções errada', extra);
-if (extra.ver !== 'v9.1.1') fail('a etiqueta de versão não é v9.1.1', extra);
+if (extra.ver !== 'v9.1.2') fail('a etiqueta de versão não é v9.1.2', extra);
 if (!extra.mesCurso || !extra.burger) fail('a secção Coverflex não mostra o mês em curso', extra);
-console.log('v9.1.1, ordem das secções e mês em curso ok', JSON.stringify(extra));
+console.log('v9.1.2, ordem das secções e mês em curso ok', JSON.stringify(extra));
 
 await ev(`document.getElementById('out').click()`);
 const afterSair = await waitLock();

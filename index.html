@@ -34,6 +34,8 @@
 <body>
 <button type="button" class="theme-btn lock-theme" data-theme-toggle aria-label="Mudar tema"></button>
 <main id="lock" class="lock">
+  <div class="safe-spacer" aria-hidden="true"></div>
+  <div class="lock-body">
   <img src="icons/icon-192.png" width="88" height="88" alt="" class="logo">
   <h1>Report Conta Revolut</h1>
   <p class="sub">Relatório da conta Revolut, só para vocês.</p>
@@ -42,7 +44,8 @@
     <button id="go" type="submit">Abrir</button>
   </form>
   <p id="err" class="err" role="alert" hidden></p>
-  <p class="ver" id="lock-ver">v9.1.1</p>
+  <p class="ver" id="lock-ver">v9.1.2</p>
+  </div>
 </main>
 <div id="app" hidden></div>
 <script src="app.js"></script>
