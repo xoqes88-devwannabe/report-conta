@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const APP_VER = 'v9.01';
+const APP_VER = 'v9.1';
 const NB = '\u00A0';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const eur = (n) => { const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
@@ -321,9 +321,20 @@ function render(D) {
 
 function wirePages(S) {
   const deck = $('deck');
+  const nav = $('nav');
   const secs = [...deck.querySelectorAll(':scope > section')];
   const links = [...document.querySelectorAll('#nav a')];
   const dots = [...document.querySelectorAll('#dots .dot')];
+  let current = -1, raf = 0, tapLock = null, tapTimer = 0;
+  const revealNav = (link) => {
+    if (!nav || !link) return;
+    const nr = nav.getBoundingClientRect(), lr = link.getBoundingClientRect();
+    const center = lr.left - nr.left + nav.scrollLeft + lr.width / 2;
+    const max = Math.max(0, nav.scrollWidth - nav.clientWidth);
+    const target = Math.max(0, Math.min(max, center - nav.clientWidth / 2));
+    if (Math.abs(nav.scrollLeft - target) < 1) return;
+    nav.scrollTo({ left: target, behavior: 'auto' });
+  };
   const setCurrent = (id) => {
     links.forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#' + id));
     dots.forEach((d) => {
@@ -331,20 +342,40 @@ function wirePages(S) {
       d.classList.toggle('on', on);
       d.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    revealNav(links.find((a) => a.getAttribute('href') === '#' + id));
+  };
+  const indexFromScroll = () => {
+    const w = deck.clientWidth || 1;
+    return Math.max(0, Math.min(secs.length - 1, Math.round(deck.scrollLeft / w)));
+  };
+  const syncFromDeck = () => {
+    raf = 0;
+    const i = indexFromScroll();
+    const id = secs[i] && secs[i].id;
+    if (!id) return;
+    if (tapLock && id !== tapLock) return;
+    if (tapLock && id === tapLock) tapLock = null;
+    if (i === current) return;
+    current = i;
+    setCurrent(id);
   };
   const goTo = (id, smooth) => {
-    const el = $(id);
-    if (!el) return;
-    el.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant', inline: 'start', block: 'nearest' });
+    const i = secs.findIndex((s) => s.id === id);
+    if (i < 0) return;
+    tapLock = id;
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => { tapLock = null; }, 700);
+    current = i;
+    setCurrent(id);
+    deck.scrollTo({ left: i * deck.clientWidth, behavior: smooth ? 'smooth' : 'instant' });
   };
   links.forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); goTo(a.getAttribute('href').slice(1), true); }));
   dots.forEach((d) => d.addEventListener('click', () => goTo(d.getAttribute('data-sec'), true)));
   $('out').onclick = () => { lockAgain(); };
-  const io = new IntersectionObserver((entries) => {
-    const vis = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-    if (vis) setCurrent(vis.target.id);
-  }, { root: deck, threshold: [0.4, 0.6, 0.8] });
-  secs.forEach((s) => io.observe(s));
+  deck.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(syncFromDeck); }, { passive: true });
+  deck.addEventListener('scrollend', () => { tapLock = null; syncFromDeck(); });
+  window.addEventListener('resize', () => { if (!raf) raf = requestAnimationFrame(syncFromDeck); });
+  syncFromDeck();
 }
 
 $('f').addEventListener('submit', async (e) => {

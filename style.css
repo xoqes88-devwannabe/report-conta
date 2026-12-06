@@ -44,7 +44,7 @@ header.top h1{font-size:18px;margin:0}header.top small{opacity:.8}
 header.top .actions{display:flex;gap:8px;align-items:center;flex:none}
 header.top button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
 header.top .theme-btn{width:36px;height:36px;border-radius:10px}
-nav{display:flex;gap:6px;overflow-x:auto;padding:10px 0;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 0;scrollbar-width:none;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}nav::-webkit-scrollbar{display:none}
 nav a{flex:none;color:#fff;text-decoration:none;font-size:14px;padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.15)}
 nav a.on{background:var(--nav-on-bg);color:var(--nav-on-fg);font-weight:600}
 #deck{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:none}
