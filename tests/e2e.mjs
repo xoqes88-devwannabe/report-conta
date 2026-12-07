@@ -187,13 +187,15 @@ const extra = await ev(`(()=>{
   const ver=(document.querySelector('header.top .ver')||{}).textContent||'';
   const cf=document.getElementById('coverflex');
   const t=cf?cf.innerText:'';
-  return { ids, ver: ver.trim(), mesCurso: /m[êe]s em curso/i.test(t), burger: /Burger King/.test(t), saldo: /30,96/.test(t) };
+  return { ids, ver: ver.trim(), mesCurso: /m[êe]s em curso/i.test(t), burger: /Burger King/.test(t), saldo: /30,96/.test(t), vv: (document.getElementById('viaverde')||{innerText:''}).innerText };
 })()`);
-const want = ['resumo','meses','categorias','comerciantes','continente','coverflex','quando','recorrentes','poupar','poupanca','notas'];
+const want = ['resumo','meses','categorias','comerciantes','continente','coverflex','viaverde','quando','recorrentes','poupar','poupanca','notas'];
 if (JSON.stringify(extra.ids) !== JSON.stringify(want)) fail('ordem das secções errada', extra);
-if (extra.ver !== 'v9.1.3') fail('a etiqueta de versão não é v9.1.3', extra);
+if (extra.ver !== 'v9.2') fail('a etiqueta de versão não é v9.2', extra);
+if (!/Via Verde/.test(extra.vv) || !/446,62/.test(extra.vv) || !/40,60/.test(extra.vv) || !/Pagamento falhado em setembro/.test(extra.vv)) fail('a secção Via Verde não mostra o total, a média e a nota de setembro', extra);
 if (!extra.mesCurso || !extra.burger) fail('a secção Coverflex não mostra o mês em curso', extra);
-console.log('v9.1.3, ordem das secções e mês em curso ok', JSON.stringify(extra));
+delete extra.vv;
+console.log('v9.2, ordem das secções, Via Verde e mês em curso ok', JSON.stringify(extra));
 
 await ev(`document.getElementById('out').click()`);
 const afterSair = await waitLock();

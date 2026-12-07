@@ -121,6 +121,14 @@ await goSection('continente');
 console.log('cont nov dark (3 etiquetas)', await tapHit('#continente .c-hit[data-g="cnt-10"]'));
 await goSection('meses');
 console.log('meses nov dark (3 etiquetas)', await tapHit('#meses .c-hit[data-g="meses-10"]'));
+await setTheme('light');
+await goSection('viaverde');
+console.log('vv out light', await tapHit('#viaverde .c-hit[data-g="vvm-9"]'));
+await shot('viaverde-out-light');
+await setTheme('dark');
+console.log('vv out dark', await tapHit('#viaverde .c-hit[data-g="vvm-9"]'));
+await shot('viaverde-out-dark');
+console.log('hits vv', await ev(`document.querySelectorAll('#viaverde .c-hit').length`));
 console.log('hits cf', await ev(`document.querySelectorAll('#coverflex .c-hit').length`));
 
 ws.close(); ch.kill();
