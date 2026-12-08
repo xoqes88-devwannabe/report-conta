@@ -129,6 +129,14 @@ await setTheme('dark');
 console.log('vv out dark', await tapHit('#viaverde .c-hit[data-g="vvm-9"]'));
 await shot('viaverde-out-dark');
 console.log('hits vv', await ev(`document.querySelectorAll('#viaverde .c-hit').length`));
+await goSection('subscricoes');
+console.log('subs mar dark', await tapHit('#subscricoes .c-hit[data-g="sbm-2"]'));
+await shot('subscricoes-dark');
+for (const k of [0, 1, 2]) { await ev(`document.querySelectorAll('#subscricoes h3')[${k}].scrollIntoView({behavior:'instant',block:'start'})`); await sleep(250); await shot('subscricoes-h3-' + k); }
+await goSection('nos');
+console.log('nos out dark', await tapHit('#nos .c-hit[data-g="nosm-9"]'));
+await shot('nos-dark');
+console.log('hits subs/nos', await ev(`document.querySelectorAll('#subscricoes .c-hit').length + '/' + document.querySelectorAll('#nos .c-hit').length`));
 console.log('hits cf', await ev(`document.querySelectorAll('#coverflex .c-hit').length`));
 
 ws.close(); ch.kill();

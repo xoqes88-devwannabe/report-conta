@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const APP_VER = 'v9.2';
+const APP_VER = 'v9.3';
 const NB = '\u00A0';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const eur = (n) => { const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
@@ -199,30 +199,30 @@ function table(cols, rows, align) {
 function render(D) {
   const M = D.months, n = M.length;
   const spend = M.map((_, i) => D.spendEx[i] + D.credit[i]);
-  const hasOther = !!(D.totalOther > 0 || D.totalCoverflex > 0), hasCf = !!(D.totalCoverflex > 0), hasVv = !!(D.totalViaVerde > 0);
+  const hasOther = !!(D.totalOther > 0 || D.totalCoverflex > 0), hasCf = !!(D.totalCoverflex > 0), hasVv = !!(D.totalViaVerde > 0), hasNos = !!(D.totalNos > 0), hasSb = !!(D.totalSubsAb > 0);
   const totAll = sum(spend), credTot = sum(D.credit), credM = M[D.credit.findIndex((v) => v > 0)] || '', savNet = D.savDep.map((d, i) => r2(d - D.savWd[i])), totSav = r2(sum(savNet)), pos = savNet.filter((v) => v > 0).length;
   const posNames = M.filter((_, i) => savNet[i] > 0).join(', ');
   const S = [
     ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'], ...(D.continente ? [['continente', 'Continente']] : []), ...(D.coverflex ? [['coverflex', 'Coverflex']] : []), ...(D.viaverde ? [['viaverde', 'Via Verde']] : []),
-    ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ...(D.save ? [['poupar', 'Onde poupar']] : []), ['poupanca', 'Poupança'], ['notas', 'Notas']];
+    ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ...(D.subs ? [['subscricoes', 'Subscrições']] : []), ...(D.nos ? [['nos', 'NOS']] : []), ...(D.save ? [['poupar', 'Onde poupar']] : []), ['poupanca', 'Poupança'], ['notas', 'Notas']];
   let h = `<header class="top"><div class="safe-spacer" aria-hidden="true"></div><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button type="button" id="out">Sair</button><span class="ver" title="versão da app">${APP_VER}</span></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav><div class="dots" id="dots" role="tablist" aria-label="Páginas do relatório">${S.map((s, i) => `<button type="button" class="dot${i ? '' : ' on'}" data-sec="${s[0]}" role="tab" aria-selected="${i ? 'false' : 'true'}" aria-label="${esc(s[1])}"></button>`).join('')}</div></header><div id="deck">`;
   h += `<section id="resumo"><h2>O essencial</h2><div class="metrics">
    <div class="m"><b>${eur(totAll)}</b><span>Gasto total</span><i>inclui o crédito auto de junho</i></div>
-   <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${hasOther ? 'Revolut ' + eur(D.totalRev) + (hasCf ? ' + Coverflex ' + eur(D.totalCoverflex) : '') + ' + Outro ' + eur(D.totalOther) + (hasVv ? ' + Via Verde ' + eur(D.totalViaVerde) : '') : (eur(credTot) + (credM ? ' em ' + credM.toLowerCase() : ''))}</i></div>
+   <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${hasOther ? 'Revolut ' + eur(D.totalRev) + (hasCf ? ' + Coverflex ' + eur(D.totalCoverflex) : '') + ' + Outro ' + eur(D.totalOther) + (hasVv ? ' + Via Verde ' + eur(D.totalViaVerde) : '') + (hasNos ? ' + NOS ' + eur(D.totalNos) : '') + (hasSb ? ' + Subs ActivoBank ' + eur(D.totalSubsAb) : '') : (eur(credTot) + (credM ? ' em ' + credM.toLowerCase() : ''))}</i></div>
    <div class="m"><b>${eur(D.totalEx / n)}</b><span>Média por mês</span><i>sem o crédito, ${n} meses</i></div>
    <div class="m"><b>${sgn(totSav)}</b><span>Poupança: líquido</span><i>reforçada em ${pos} de ${n} meses</i></div></div>
    <div class="card"><ul class="ins">${D.insights.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section>`;
   const monthChart = hasOther
-    ? stackedColumns(M, [D.spendRev, ...(hasCf ? [D.spendCoverflex] : []), D.spendOther, ...(hasVv ? [D.spendViaVerde] : []), D.credit], ['var(--g)', ...(hasCf ? ['var(--cf)'] : []), 'var(--bar-alt)', ...(hasVv ? ['var(--vv)'] : []), 'var(--credit)'], { names: ['Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', ...(hasVv ? ['Via Verde'] : []), 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })
-      + `<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span>${hasCf ? '<span><i style="background:var(--cf)"></i>Coverflex</span>' : ''}<span><i style="background:var(--bar-alt)"></i>Outro</span>${hasVv ? '<span><i style="background:var(--vv)"></i>Via Verde</span>' : ''}<span><i style="background:var(--credit)"></i>Crédito auto</span></div>`
+    ? stackedColumns(M, [D.spendRev, ...(hasCf ? [D.spendCoverflex] : []), D.spendOther, ...(hasVv ? [D.spendViaVerde] : []), ...(hasNos ? [D.spendNos] : []), ...(hasSb ? [D.spendSubsAb] : []), D.credit], ['var(--g)', ...(hasCf ? ['var(--cf)'] : []), 'var(--bar-alt)', ...(hasVv ? ['var(--vv)'] : []), ...(hasNos ? ['var(--nos)'] : []), ...(hasSb ? ['var(--sb)'] : []), 'var(--credit)'], { names: ['Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', ...(hasVv ? ['Via Verde'] : []), ...(hasNos ? ['NOS'] : []), ...(hasSb ? ['Subs ActivoBank'] : []), 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })
+      + `<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span>${hasCf ? '<span><i style="background:var(--cf)"></i>Coverflex</span>' : ''}<span><i style="background:var(--bar-alt)"></i>Outro</span>${hasVv ? '<span><i style="background:var(--vv)"></i>Via Verde</span>' : ''}${hasNos ? '<span><i style="background:var(--nos)"></i>NOS</span>' : ''}${hasSb ? '<span><i style="background:var(--sb)"></i>Subs ActivoBank</span>' : ''}<span><i style="background:var(--credit)"></i>Crédito auto</span></div>`
     : stackedColumns(M, [D.spendEx, D.credit], ['var(--g)', 'var(--credit)'], { names: ['Gasto do mês', 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })
       + `<div class="legend"><span><i style="background:var(--g)"></i>Gasto do mês</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div>`;
   const monthTable = hasOther
-    ? table(['Mês', 'Total', 'Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', ...(hasVv ? ['Via Verde'] : []), 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), eur(D.spendRev[i]), ...(hasCf ? [eur(D.spendCoverflex[i])] : []), eur(D.spendOther[i]), ...(hasVv ? [eur(D.spendViaVerde[i])] : []), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', ...(hasCf ? ['n'] : []), 'n', ...(hasVv ? ['n'] : []), 'n', 'n', 'n'])
+    ? table(['Mês', 'Total', 'Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', ...(hasVv ? ['Via Verde'] : []), ...(hasNos ? ['NOS'] : []), ...(hasSb ? ['Subs ActivoBank'] : []), 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), eur(D.spendRev[i]), ...(hasCf ? [eur(D.spendCoverflex[i])] : []), eur(D.spendOther[i]), ...(hasVv ? [eur(D.spendViaVerde[i])] : []), ...(hasNos ? [eur(D.spendNos[i])] : []), ...(hasSb ? [eur(D.spendSubsAb[i])] : []), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', ...(hasCf ? ['n'] : []), 'n', ...(hasVv ? ['n'] : []), ...(hasNos ? ['n'] : []), ...(hasSb ? ['n'] : []), 'n', 'n', 'n'])
     : table(['Mês', 'Gasto', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', 'n', 'n']);
   h += `<section id="meses"><h2>Mês a mês</h2><div class="card">${monthChart}</div>
    <div class="card">${monthTable}</div>
-   <p class="note">${esc(D.creditNote)} “Recebido” = transferências de outras pessoas; “Carreg.” = carregamentos próprios.${hasCf ? ' «Coverflex» = cartão refeição Coverflex; «Outro» = outro cartão (pessoal ou outro cartão de refeição).' + (hasVv ? ' «Via Verde» = portagens, parques e carregamento elétrico debitados no ActivoBank (mês do débito). Total = Revolut + Coverflex + Outro + Via Verde.' : ' Total = Revolut + Coverflex + Outro.') : hasOther ? ' «Outro» = cartão refeição ou cartão pessoal.' : ''}</p></section>`;
+   <p class="note">${esc(D.creditNote)} “Recebido” = transferências de outras pessoas; “Carreg.” = carregamentos próprios.${hasCf ? ' «Coverflex» = cartão refeição Coverflex; «Outro» = outro cartão (pessoal ou outro cartão de refeição).' + (hasVv ? ' «Via Verde» = portagens, parques e carregamento elétrico debitados no ActivoBank (mês do débito). Total = Revolut + Coverflex + Outro + Via Verde' + (hasNos ? ' + NOS' : '') + (hasSb ? ' + Subs ActivoBank' : '') + '.' + (hasNos ? ' «NOS» = fatura de internet e telemóvel, debitada no ActivoBank.' : '') + (hasSb ? ' «Subs ActivoBank» = subscrições pagas no ActivoBank, mês do débito.' : '') : ' Total = Revolut + Coverflex + Outro.') : hasOther ? ' «Outro» = cartão refeição ou cartão pessoal.' : ''}</p></section>`;
   h += `<section id="categorias"><h2>Para onde vai o dinheiro</h2><div class="card">${hbars(D.cats, D.totalEx)}</div>
    <div class="card">${table(['Categoria', 'Total', 'Pag.', '%'], D.cats.map((c) => [c[0], eur(c[1]), String(c[2]), pct(c[1] / D.totalEx * 100)]), ['w', 'n', 'n', 'n'])}</div>
    <p class="note">Percentagens sobre ${eur(D.totalEx)}, sem a liquidação do crédito. Euros por mês:</p><div class="card">${heat(D.heatRows, M, D.heatVals, Math.max(...D.heatVals.flat()))}</div></section>`;
@@ -328,6 +328,47 @@ function render(D) {
    <div class="card">${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}</div>
    <p class="note">A primeira semana pesa mais (renda, mensalidades e contas). Os extratos não trazem hora, por isso não há análise por hora do dia.${hasVv ? ' A Via Verde só conta no «Total» por dia do mês (pelo dia do débito no ActivoBank); não entra nos dias da semana nem em «Só cartão».' : ''}</p></section>`;
   h += `<section id="recorrentes"><h2>Pagamentos recorrentes</h2><div class="card">${table(['Pagamento', 'Valor típico', 'Meses', 'Total'], D.recurring, ['w', 'n', 'n', 'n'])}</div></section>`;
+  if (D.subs) {
+    const B = D.subs, L = B.lista, nm = M.length;
+    const mo3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'], per = (s) => (s.freq === 'anual' ? '/ano' : '/mês'), val = (s) => eur(s.precoAtual) + per(s), diaTxt = (s) => 'dia ' + s.dia;
+    const ativas = L.filter((s) => s.estado !== 'terminada'), fim = L.filter((s) => s.estado === 'terminada'), pend = B.pendentes;
+    const ordem = (a, b) => (a.pag === b.pag ? 0 : a.pag === 'Revolut' ? -1 : 1);
+    const sub2 = (t) => '<br><span style="color:var(--mut);font-size:11px">' + esc(t) + '</span>';
+    const who = (s, pag, via) => ({ html: esc(s.curto) + (s.estado === 'confirmar' || s.pendente ? ' *' : '') + sub2(pag + (via && s.viaApple ? ' · via Apple' : '')) });
+    const money = (s) => ({ html: eur(s.precoAtual) + sub2(s.freq === 'anual' ? 'por ano' : 'por mês') });
+    const rowA = (s) => [who(s, s.pag + ' · ' + diaTxt(s)), money(s), eur(s.total)];
+    const pendRows = pend.map((p) => [who(Object.assign({ pendente: true }, p), p.pag + ' · dia ' + p.dia + ' · em dezembro'), { html: eur(p.valor) + sub2('por mês') }, eur(0)]);
+    const anuaisAtivas = ativas.filter((s) => s.freq === 'anual');
+    h += `<section id="subscricoes"><h2>Subscrições</h2><div class="metrics">
+   <div class="m"><b>${eur(B.porMesEstimado)}</b><span>Por mês</span><i>${B.nAtivas} ativas (mensais ${eur(B.mensalAtivo)} + anuais repartidas ${eur(B.anualMensalizado)})</i></div>
+   <div class="m"><b>${eur(B.total)}</b><span>Já gasto jan–nov</span><i>${B.nPagamentos} pagamentos em ${nm} meses</i></div>
+   <div class="m"><b>${eur(B.totalRevolut)}</b><span>Pago na Revolut</span><i>já estava no total do relatório</i></div>
+   <div class="m"><b>${eur(B.totalActivo)}</b><span>Pago no ActivoBank</span><i>novo no total, etiqueta «Subs ActivoBank»</i></div></div>
+   <p class="note">Juntei o extrato Revolut, o extrato ActivoBank e os recibos de email (Apple e Google Play). Cada pagamento conta uma só vez: o dinheiro vem do extrato e o recibo só diz que serviço é e quando renova. A NOS (internet e telemóvel) tem secção própria, logo a seguir. Ao mês: ${eur(B.porMesRevolut)} saem da Revolut e ${eur(B.porMesActivo)} do ActivoBank.</p>
+   <div class="card">${stackedColumns(M, [B.mRevolut, B.mActivo], ['var(--g)', 'var(--sb)'], { names: ['Revolut', 'ActivoBank'], aria: 'Subscrições por mês', id: 'sbm' })}<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span><span><i style="background:var(--sb)"></i>ActivoBank</span></div></div>
+   <h3>Ativas</h3>
+   <div class="card sm">${table(['Subscrição', 'Valor', 'Gasto'], [...ativas.slice().sort(ordem).map(rowA), ...pendRows], ['w', 'n', 'n'])}</div>
+   <p class="note">Em cada linha: quem paga e o dia do mês em que o serviço cobra ou renova (nas anuais, dia/mês); no ActivoBank o débito aparece 2 a 5 dias depois (Apple e Google). «Gasto» = jan–nov, com o mês do débito no extrato. ${esc(B.notaAtivas || '')}</p>
+   <h3>Terminadas</h3>
+   <div class="card sm">${table(['Subscrição', 'Valor', 'Gasto'], fim.slice().sort(ordem).map((s) => [who(s, s.pag + ' · ' + mo3[Number(s.primeiroMes.slice(5)) - 1] + '–' + mo3[Number(s.ultimoMes.slice(5)) - 1], true), money(s), eur(s.total)]), ['w', 'n', 'n'])}</div>
+   <p class="note">${fim.map((s) => s.nome + ': ' + s.nota).join(' ')}</p>
+   <h3>Quando sai, mês a mês</h3>
+   <div class="card">${heat(L.map((s) => s.heat), M, L.map((s) => s.m), Math.max(...L.flatMap((s) => s.m)))}</div>
+   <p class="note">Anuais a renovar: ${anuaisAtivas.map((s) => s.nome + ' ' + eur(s.precoAtual) + ' (' + s.renova + ')').join(', ')}. Um recibo de email pode aparecer num dia e o débito noutro; no ActivoBank o débito vem 2 a 5 dias depois.</p>
+   <p class="note">${esc(B.aviso || '')}</p></section>`;
+  }
+  if (D.nos) {
+    const N = D.nos, nm = M.length, hiN = N.m.indexOf(Math.max(...N.m)), loN = N.m.indexOf(Math.min(...N.m)), pd = N.porDebitar[0], mo = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    h += `<section id="nos"><h2>NOS: internet e telemóvel</h2><div class="metrics">
+   <div class="m"><b>${eur(N.total)}</b><span>Total jan–nov</span><i>${nm} débitos, mês do débito</i></div>
+   <div class="m"><b>${eur(N.mediaMensal)}</b><span>Média por mês</span><i>mediana ${eur(N.mediana)}</i></div>
+   <div class="m"><b>Dia ${N.diaDebito}</b><span>Quando sai</span><i>débito direto no ActivoBank</i></div>
+   <div class="m"><b>${eur(N.m[nm - 1])}</b><span>Último débito</span><i>${esc(M[nm - 1])}, fatura de ${esc(N.fatura[nm - 1])}</i></div></div>
+   <p class="note">A fatura chega por email por volta do dia ${N.diaEmailMin} a ${N.diaEmailMax} e é debitada a ${N.diaDebito} do mês seguinte, por isso o débito de janeiro é a fatura de dezembro. O dinheiro sai do ActivoBank e a NOS não aparece na Revolut nem no Coverflex, por isso entra no total com a etiqueta «NOS» (categoria «Subscrições e telecom»). Cada fatura bate ao cêntimo com o débito do extrato. Se o dia 12 cai ao fim de semana, o banco debita no dia útil seguinte.</p>
+   <div class="card">${columns(M, N.m, hiN, { aria: 'NOS por mês', id: 'nosm', name: 'NOS' })}</div>
+   <div class="card">${table(['Mês do débito', 'Fatura de', 'Dia', 'Valor'], M.map((m, i) => [m, N.fatura[i], String(N.dia[i]), eur(N.m[i])]), ['', '', 'n', 'n'])}</div>
+   <p class="note">O mais alto foi ${mo[hiN]} (${eur(N.m[hiN])}) e o mais baixo ${mo[loN]} (${eur(N.m[loN])}); de janeiro a novembro a fatura subiu ${eur(N.variacao)}. A fatura de ${esc(pd.mesFatura)} (${eur(pd.valor)}) só é debitada a ${Number(pd.debito.slice(8))} de ${mo[Number(pd.debito.slice(5, 7)) - 1]}, por isso está fora de jan–nov. ${esc(N.nota || '')}</p></section>`;
+  }
   if (D.save) {
     const V = D.save, easyN = V.items.filter((i) => i.kind === 'fácil').length, habN = V.items.filter((i) => i.kind === 'hábitos').length;
     h += `<section id="poupar"><h2>Onde poupar</h2><div class="metrics">

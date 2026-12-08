@@ -1,7 +1,7 @@
 :root,[data-theme=light]{
   color-scheme:light;
   --g:#0f7b4f;--g2:#e6f4ed;--ink:#1c2b24;--mut:#5b6b63;--bg:#f5f8f6;--card:#fff;
-  --warn:#c2410c;--line:#e3e9e5;--credit:#d97706;--bar-alt:#8fcfb2;--cf:#2563eb;--vv:#7c3aed;
+  --warn:#c2410c;--line:#e3e9e5;--credit:#d97706;--bar-alt:#8fcfb2;--cf:#2563eb;--vv:#7c3aed;--nos:#0891b2;--sb:#db2777;
   --header:#0f7b4f;--lock-bg:#0f7b4f;--lock-fg:#fff;--lock-input:#fff;--lock-btn:#fff;--lock-btn-fg:#0f7b4f;
   --nav-on-bg:#fff;--nav-on-fg:#0f7b4f;--heat-rgb:15,123,79;--heat-hi:#fff;--theme:#0f7b4f;
 }
@@ -9,7 +9,7 @@
   :root:not([data-theme=light]){
     color-scheme:dark;
     --g:#3dce8a;--g2:#1a3328;--ink:#e8f0eb;--mut:#9aada3;--bg:#0e1612;--card:#18241e;
-    --warn:#ff8a4c;--line:#2a3a32;--credit:#f5b301;--bar-alt:#2d6b52;--cf:#6ea8fe;--vv:#b794f6;
+    --warn:#ff8a4c;--line:#2a3a32;--credit:#f5b301;--bar-alt:#2d6b52;--cf:#6ea8fe;--vv:#b794f6;--nos:#5fd0e8;--sb:#f472b6;
     --header:#10241b;--lock-bg:#0b1611;--lock-fg:#e8f0eb;--lock-input:#18241e;--lock-btn:#3dce8a;--lock-btn-fg:#0b1611;
     --nav-on-bg:#3dce8a;--nav-on-fg:#0b1611;--heat-rgb:61,206,138;--heat-hi:#0b1611;--theme:#10241b;
   }
@@ -17,7 +17,7 @@
 [data-theme=dark]{
   color-scheme:dark;
   --g:#3dce8a;--g2:#1a3328;--ink:#e8f0eb;--mut:#9aada3;--bg:#0e1612;--card:#18241e;
-  --warn:#ff8a4c;--line:#2a3a32;--credit:#f5b301;--bar-alt:#2d6b52;--cf:#6ea8fe;--vv:#b794f6;
+  --warn:#ff8a4c;--line:#2a3a32;--credit:#f5b301;--bar-alt:#2d6b52;--cf:#6ea8fe;--vv:#b794f6;--nos:#5fd0e8;--sb:#f472b6;
   --header:#10241b;--lock-bg:#0b1611;--lock-fg:#e8f0eb;--lock-input:#18241e;--lock-btn:#3dce8a;--lock-btn-fg:#0b1611;
   --nav-on-bg:#3dce8a;--nav-on-fg:#0b1611;--heat-rgb:61,206,138;--heat-hi:#0b1611;--theme:#10241b;
 }
@@ -112,3 +112,5 @@ section h3{font-size:15px;margin:18px 2px 8px}
 .ver{font-size:11px;font-weight:600;letter-spacing:.04em;opacity:.8;line-height:1}
 header.top .ver{color:#fff;padding:0 2px}
 .lock .ver{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 18px);left:0;right:0;margin:0;text-align:center;font-size:12px;opacity:.7;color:var(--lock-fg)}
+
+.card.sm table{font-size:12.5px}.card.sm th,.card.sm td{padding:7px 5px}

@@ -128,7 +128,8 @@ if (s2.navOn !== '#meses' || s2.dotOn !== 'meses') fail('no fim do swipe não fi
 console.log('secção 2 alinhada', JSON.stringify({ navOn: s2.navOn, navLeft: s2.navLeft }));
 
 // Secção mais à direita: a pill activa muda e o nav desliza para a mostrar.
-await setDeck(w * 9, { snap: true }); // poupanca (0 resumo … 9 poupanca, 10 notas)
+const pIdx = await ev(`[...document.querySelectorAll('#deck > section')].findIndex((s) => s.id === 'poupanca')`);
+await setDeck(w * pIdx, { snap: true }); // Poupança: índice calculado (as secções mudam com os dados)
 const late = await waitFor(async () => {
   const s = await navState();
   return (s.navOn === '#poupanca' && s.dotOn === 'poupanca') ? s : null;
