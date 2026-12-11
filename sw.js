@@ -1,4 +1,4 @@
-const V = 'report-shell-v9.4';
+const V = 'report-shell-v9.4.1';
 const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'data.enc.json'];
 
 self.addEventListener('install', (e) => {
@@ -30,11 +30,12 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(r.url);
   if (u.origin !== location.origin) return;
   const isData = u.pathname.endsWith('data.enc.json');
+  const isManifest = u.pathname.endsWith('manifest.json');
   const isNav = r.mode === 'navigate' || /\/$|\/index\.html$/.test(u.pathname);
   e.respondWith((async () => {
     const c = await caches.open(V);
     const fromNet = async () => {
-      const res = await fetch(new Request(r, { cache: isData || isNav ? 'no-cache' : 'reload' }));
+      const res = await fetch(new Request(r, { cache: isData || isNav || isManifest ? 'no-cache' : 'reload' }));
       if (res.ok) {
         await c.put(r, res.clone());
         if (isNav) {
@@ -50,7 +51,8 @@ self.addEventListener('fetch', (e) => {
       if (isNav) return (await c.match('index.html')) || (await c.match('./'));
       return undefined;
     };
-    if (isData || isNav) {
+    if (isData || isNav || isManifest) {
+      // manifest sempre da rede (Chrome lê-o para atualizar a WebAPK); cache só offline.
       try { return await fromNet(); } catch (err) {
         const hit = await fromCache();
         if (hit) return hit;
