@@ -191,7 +191,7 @@ const extra = await ev(`(()=>{
 })()`);
 const want = ['resumo','meses','categorias','comerciantes','continente','coverflex','viaverde','quando','recorrentes','subscricoes','nos','poupar','poupanca','notas'];
 if (JSON.stringify(extra.ids) !== JSON.stringify(want)) fail('ordem das secções errada', extra);
-if (extra.ver !== 'v9.3') fail('a etiqueta de versão não é v9.3', extra);
+if (extra.ver !== 'v9.4') fail('a etiqueta de versão não é v9.4', extra);
 if (!/Via Verde/.test(extra.vv) || !/446,62/.test(extra.vv) || !/40,60/.test(extra.vv) || !/Pagamento falhado em setembro/.test(extra.vv)) fail('a secção Via Verde não mostra o total, a média e a nota de setembro', extra);
 if (!extra.mesCurso || !extra.burger) fail('a secção Coverflex não mostra o mês em curso', extra);
 if (!/Subscrições/.test(extra.sub) || !/Já gasto jan–nov/.test(extra.sub) || !/Terminadas/.test(extra.sub) || !/Pago no ActivoBank/.test(extra.sub)) fail('a secção Subscrições não mostra os totais', extra);
@@ -199,7 +199,7 @@ if (!/Total jan–nov/.test(extra.nos) || !/Média por mês/.test(extra.nos) || 
 if (!/NOS/.test(extra.resumo) || !/Subs ActivoBank/.test(extra.resumo)) fail('Mês a mês não mostra NOS e Subs ActivoBank', extra);
 delete extra.sub; delete extra.nos; delete extra.resumo;
 delete extra.vv;
-console.log('v9.3, ordem das secções, Via Verde, Subscrições, NOS e mês em curso ok', JSON.stringify(extra));
+console.log('v9.4, ordem das secções, Via Verde, Subscrições, NOS e mês em curso ok', JSON.stringify(extra));
 
 await ev(`document.getElementById('out').click()`);
 const afterSair = await waitLock();

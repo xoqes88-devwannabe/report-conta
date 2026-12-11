@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const APP_VER = 'v9.3';
+const APP_VER = 'v9.4';
 const NB = '\u00A0';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const eur = (n) => { const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
@@ -87,6 +87,8 @@ async function openReport(D) {
   document.body.classList.add('is-open');
   document.documentElement.classList.remove('booting');
   window.scrollTo(0, 0);
+  layoutPage();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutPage);
   const deck = $('deck');
   const first = deck && deck.querySelector(':scope > section');
   if (deck) deck.scrollLeft = 0;
@@ -128,8 +130,15 @@ function showLock() {
 }
 
 // ---------- gráficos SVG ----------
-function stackedColumns(labels, series, colors, opt = {}) {
-  const W = 340, H = 200, pl = 8, pr = 8, pt = 22, pb = 24;
+let CHW = 340;   // largura (px CSS) do gráfico em construção; layoutPage() volta a desenhá-los com a largura real
+const chartH = (W) => Math.round(Math.max(200, Math.min(300, W * 0.4)));
+function chartWrap(fn, args) { const i = chartReg.push([fn, args]) - 1; return `<div class="cw" data-ci="${i}">${fn(...args)}</div>`; }
+const chartReg = [];
+function stackedColumns(...a) { return chartWrap(_stackedColumns, a); }
+function columns(...a) { return chartWrap(_columns, a); }
+function pairColumns(...a) { return chartWrap(_pairColumns, a); }
+function _stackedColumns(labels, series, colors, opt = {}) {
+  const W = CHW, H = chartH(W), pl = 8, pr = 8, pt = 22, pb = 24;
   const tot = labels.map((_, i) => sum(series.map((s) => s[i])));
   const max = Math.max(...tot) * 1.05, bw = (W - pl - pr) / labels.length;
   const names = opt.names || [], fmt = opt.format || eur, gid = opt.id || 'c';
@@ -151,8 +160,8 @@ function stackedColumns(labels, series, colors, opt = {}) {
   });
   return o + '</svg>';
 }
-function columns(labels, vals, hi, opt = {}) {
-  const W = 340, H = 180, pt = 22, pb = 24, bw = W / labels.length, max = Math.max(...vals) * 1.05, gid = (opt.id || 'd');
+function _columns(labels, vals, hi, opt = {}) {
+  const W = CHW, H = chartH(W) - 20, pt = 22, pb = 24, bw = W / labels.length, max = Math.max(...vals) * 1.05, gid = (opt.id || 'd');
   let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
   labels.forEach((l, i) => {
     const h = vals[i] / max * (H - pt - pb), x = i * bw + bw * .15, w = bw * .7, y = H - pb - h, g = gid + '-' + i;
@@ -163,8 +172,8 @@ function columns(labels, vals, hi, opt = {}) {
   });
   return o + '</svg>';
 }
-function pairColumns(labels, series, colors, opt = {}) {
-  const W = 340, H = 200, pl = 8, pr = 8, pt = 22, pb = 24, k = series.length, names = opt.names || [], gid = opt.id || 'p';
+function _pairColumns(labels, series, colors, opt = {}) {
+  const W = CHW, H = chartH(W), pl = 8, pr = 8, pt = 22, pb = 24, k = series.length, names = opt.names || [], gid = opt.id || 'p';
   const max = Math.max(...series.flat()) * 1.08, bw = (W - pl - pr) / labels.length, sw = bw * .8 / k;
   let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
   labels.forEach((l, i) => {
@@ -197,6 +206,7 @@ function table(cols, rows, align) {
 }
 
 function render(D) {
+  chartReg.length = 0; CHW = Math.max(280, Math.min(innerWidth, 1360) - 2 * 14 - 26);
   const M = D.months, n = M.length;
   const spend = M.map((_, i) => D.spendEx[i] + D.credit[i]);
   const hasOther = !!(D.totalOther > 0 || D.totalCoverflex > 0), hasCf = !!(D.totalCoverflex > 0), hasVv = !!(D.totalViaVerde > 0), hasNos = !!(D.totalNos > 0), hasSb = !!(D.totalSubsAb > 0);
@@ -392,6 +402,32 @@ function render(D) {
   wirePages(S);
 }
 
+// Largura fluida: com ecrã largo (>= 960 px) os cartões vão a duas colunas; tabelas largas e cartões sozinhos ocupam a linha toda.
+// Os gráficos SVG são desenhados com a largura real do seu cartão (chartReg guarda os argumentos).
+function layoutPage() {
+  const app = $('app'); if (!app || app.hidden || !$('deck')) return;
+  hideChartTip();
+  const wide = innerWidth >= 960;
+  document.documentElement.classList.toggle('wide', wide);
+  const secs = [...document.querySelectorAll('#deck > section')];
+  const redraw = () => document.querySelectorAll('#deck .cw').forEach((el) => {
+    const w = Math.round(el.clientWidth), ent = chartReg[+el.dataset.ci]; if (!w || !ent) return;
+    CHW = Math.max(260, w); el.innerHTML = ent[0](...ent[1]);
+  });
+  secs.forEach((sec) => [...sec.children].forEach((c) => c.classList.remove('full')));
+  redraw();
+  if (wide) {
+    secs.forEach((sec) => {
+      const kids = [...sec.children];
+      kids.forEach((c) => { if (c.classList.contains('card')) { const tw = c.querySelector('.tw'); if (tw && tw.scrollWidth > tw.clientWidth + 1) c.classList.add('full'); } });
+      let run = []; const flush = () => { if (run.length % 2) run[run.length - 1].classList.add('full'); run = []; };
+      kids.forEach((c) => { if (c.classList.contains('card') && !c.classList.contains('full')) run.push(c); else flush(); });
+      flush();
+    });
+    redraw();
+  }
+}
+
 function wirePages(S) {
   const deck = $('deck');
   const nav = $('nav');
@@ -447,7 +483,18 @@ function wirePages(S) {
   $('out').onclick = () => { lockAgain(); };
   deck.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(syncFromDeck); }, { passive: true });
   deck.addEventListener('scrollend', () => { tapLock = null; syncFromDeck(); });
-  window.addEventListener('resize', () => { if (!raf) raf = requestAnimationFrame(syncFromDeck); });
+  let rz = 0;
+  const onResize = () => {
+    clearTimeout(rz);
+    rz = setTimeout(() => {   // ecrã rodado ou redimensionado: refaz o layout e volta à secção atual
+      layoutPage();
+      if (current >= 0) deck.scrollTo({ left: current * deck.clientWidth, behavior: 'instant' });
+      revealNav(links[current]);
+    }, 120);
+    if (!raf) raf = requestAnimationFrame(syncFromDeck);
+  };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
   syncFromDeck();
 }
 
