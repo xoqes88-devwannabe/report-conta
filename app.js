@@ -1,16 +1,20 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const APP_VER = 'v9.4.1';
+const APP_VER = 'v10.0.0';
 const NB = '\u00A0';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const eur = (n) => { const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
 const eur0 = (n) => (n < 0 ? '−' : '') + Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, NB) + NB + '€';
 const sgn = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + eur(Math.abs(n));
+const sgn0 = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + eur0(Math.abs(n));
 const pct = (n) => n.toFixed(1).replace('.', ',') + '%';
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 const r2 = (n) => Math.round(n * 100) / 100;
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
+const MONTHS_FULL = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+// ---------- Cifra e Sessão IndexedDB (30 dias) ----------
 async function decryptWithKey(key, j) {
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(j.iv) }, key, b64(j.ct));
   return JSON.parse(new TextDecoder().decode(pt));
@@ -71,12 +75,927 @@ async function loadEnc() {
   return res.json();
 }
 
+// ---------- Ícones SVG Minimalistas ----------
+const ICONS = {
+  mensal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg>',
+  anual: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M6 16v-5M11 16V8M16 16v-3M21 16V5"/></svg>',
+  fixos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
+  contas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/></svg>',
+  poupar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4M4.93 4.93l2.83 2.83M2 12h4M18 12h4M16.24 7.76l2.83-2.83"/><path d="M9 18h6M10 22h4M12 8a4 4 0 0 0-3 6.65V16a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1.35A4 4 0 0 0 12 8z"/></svg>',
+  chev: '<svg class="cat-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>'
+};
+
+const TABS = [
+  ['mensal', 'Mensal', 'Mensal'],
+  ['anual', 'Anual', 'Anual (YTD)'],
+  ['fixos', 'Fixos', 'Fixos e Subscrições'],
+  ['contas', 'Contas', 'Contas e Serviços'],
+  ['poupar', 'Poupar', 'Onde Poupar']
+];
+
+// ---------- Gráficos SVG Responsivos ----------
+let CHW = 340;
+const chartH = (W) => Math.round(Math.max(200, Math.min(285, W * 0.38)));
+const chartReg = new Map();
+let chartSeq = 0;
+function chartWrap(fn, args) {
+  const id = 'c' + (++chartSeq);
+  chartReg.set(id, [fn, args]);
+  return `<div class="cw" data-ci="${id}">${fn(...args)}</div>`;
+}
+function stackedColumns(...a) { return chartWrap(_stackedColumns, a); }
+function columns(...a) { return chartWrap(_columns, a); }
+function pairColumns(...a) { return chartWrap(_pairColumns, a); }
+
+function _stackedColumns(labels, series, colors, opt = {}) {
+  const W = CHW, H = chartH(W), pl = 8, pr = 8, pt = 26, pb = 24;
+  const tot = labels.map((_, i) => sum(series.map((s) => s[i])));
+  const max = Math.max(...tot, opt.avgLine || 0, 1) * 1.08, bw = (W - pl - pr) / labels.length;
+  const names = opt.names || [], fmt = opt.format || eur, gid = opt.id || 'c';
+  let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
+  if (opt.avgLine && opt.avgLine > 0) {
+    const ay = H - pb - (opt.avgLine / max) * (H - pt - pb);
+    o += `<line x1="${pl}" y1="${ay.toFixed(1)}" x2="${W - pr}" y2="${ay.toFixed(1)}" stroke="var(--mut)" stroke-width="1.3" stroke-dasharray="4 4" opacity="0.7"/>`;
+  }
+  labels.forEach((l, i) => {
+    let y = H - pb; const x = pl + i * bw + bw * .16, w = bw * .68, g = gid + '-' + i;
+    series.forEach((s, k) => {
+      const h = (s[i] / max) * (H - pt - pb);
+      if (h > 0) {
+        y -= h;
+        o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2.5" fill="${colors[k]}"/>`;
+      }
+    });
+    const lbl = max >= 2000 ? (Math.round(tot[i] / 100) / 10).toFixed(1).replace('.', ',') + 'k' : Math.round(tot[i]).toLocaleString('pt-PT');
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" font-size="9.5" font-weight="600" text-anchor="middle" fill="var(--ink)">${lbl}</text>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 7}" font-size="10.5" text-anchor="middle" fill="var(--mut)">${esc(l)}</text>`;
+    const rows = [];
+    if (opt.signed) {
+      const v = opt.signed[i], name = v > 0 ? (names[0] || 'Reforçou') : v < 0 ? (names[1] || 'Retirou') : 'Líquido';
+      rows.push(name + '::' + sgn(v));
+    } else {
+      series.forEach((s, k) => { if (s[i] > 0) rows.push((names[k] || 'Valor') + '::' + fmt(s[i])); });
+      if (series.filter((s) => s[i] > 0).length > 1) rows.push('Total::' + fmt(tot[i]));
+    }
+    const openAttr = opt.openMonth ? ` data-open-month="${i}"` : '';
+    o += `<rect class="c-hit" data-g="${g}"${openAttr} data-title="${esc(l)}" data-rows="${esc(rows.join('||'))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + rows.join(', ').replace(/::/g, ' '))}" x="${(pl + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
+  });
+  return o + '</svg>';
+}
+
+function _columns(labels, vals, hi, opt = {}) {
+  const W = CHW, H = chartH(W) - 18, pt = 24, pb = 24, bw = W / labels.length, max = Math.max(...vals, 1) * 1.08, gid = (opt.id || 'd');
+  let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
+  labels.forEach((l, i) => {
+    const h = vals[i] / max * (H - pt - pb), x = i * bw + bw * .16, w = bw * .68, y = H - pb - h, g = gid + '-' + i;
+    const isHi = Array.isArray(hi) ? hi.includes(i) : i === hi;
+    o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${isHi ? 'var(--g)' : 'var(--bar-alt)'}"/>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" font-size="9.5" font-weight="600" text-anchor="middle" fill="var(--ink)">${Math.round(vals[i]).toLocaleString('pt-PT')}</text>`;
+    o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 7}" font-size="10.5" text-anchor="middle" fill="var(--mut)">${esc(l.slice(0, 3))}</text>`;
+    o += `<rect class="c-hit" data-g="${g}" data-title="${esc(l)}" data-rows="${esc(opt.name || 'Valor')}::${esc(eur(vals[i]))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + eur(vals[i]))}" x="${(i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
+  });
+  return o + '</svg>';
+}
+
+function _pairColumns(labels, series, colors, opt = {}) {
+  const W = CHW, H = chartH(W), pl = 8, pr = 8, pt = 22, pb = 24, k = series.length, names = opt.names || [], gid = opt.id || 'p';
+  const max = Math.max(...series.flat(), 1) * 1.08, bw = (W - pl - pr) / labels.length, sw = bw * .78 / k;
+  let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
+  labels.forEach((l, i) => {
+    const g = gid + '-' + i, x0 = pl + i * bw + bw * .11, rows = [];
+    series.forEach((s_, j) => {
+      const h = s_[i] / max * (H - pt - pb), x = x0 + j * sw, y = H - pb - h;
+      if (h > 0) o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(sw - 1.5).toFixed(1)}" height="${h.toFixed(1)}" rx="2.5" fill="${colors[j]}"/>`;
+      rows.push((names[j] || 'Valor') + '::' + eur(s_[i]));
+    });
+    if (opt.net) rows.push('Diferença::' + sgn(opt.net[i]));
+    o += `<text x="${(x0 + bw * .39).toFixed(1)}" y="${H - 7}" font-size="10.5" text-anchor="middle" fill="var(--mut)">${esc(l)}</text>`;
+    o += `<rect class="c-hit" data-g="${g}" data-title="${esc(l)}" data-rows="${esc(rows.join('||'))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + rows.join(', ').replace(/::/g, ' '))}" x="${(pl + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
+  });
+  return o + '</svg>';
+}
+
+function hbars(rows, total) {
+  const max = Math.max(...rows.map((r) => r[1]), 1);
+  return rows.map((r) => `<div class="bar"><div class="bar-top"><span>${esc(r[0])}</span><em>${eur(r[1])} · ${pct(r[1] / (total || 1) * 100)}</em></div><div class="t"><div style="width:${(r[1] / max * 100).toFixed(1)}%"></div></div></div>`).join('');
+}
+
+function heat(rowL, colL, vals, max) {
+  const m = max || 1;
+  let o = `<div class="tw"><div class="heat" style="grid-template-columns:112px repeat(${colL.length},1fr)"><div class="h"></div>` + colL.map((c) => `<div class="h">${esc(c)}</div>`).join('');
+  rowL.forEach((r, i) => {
+    o += `<div class="r">${esc(r)}</div>`;
+    vals[i].forEach((v) => { const a = Math.min(1, v / m); o += `<div style="background:rgba(var(--heat-rgb),${(0.08 + a * .82).toFixed(2)});color:${a > .55 ? 'var(--heat-hi)' : 'var(--ink)'}">${v ? Math.round(v) : ''}</div>`; });
+  });
+  return o + '</div></div>';
+}
+
+function table(cols, rows, align) {
+  return `<div class="tw"><table><thead><tr>${cols.map((c, i) => `<th class="${align[i] === 'n' ? 'n' : ''}">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => (c && c.html !== undefined ? `<td class="${align[i] === 'n' ? 'n' : ''}">${c.html}</td>` : `<td class="${(align[i] === 'n' ? 'n ' : '') + (align[i] === 'w' ? 'w' : '')}">${esc(c)}</td>`)).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+function deltaBadge(cur, cmp, opt = {}) {
+  const diff = r2(cur - cmp);
+  const abs = Math.abs(diff);
+  const invert = !!opt.invert; // para poupança: subir é bom
+  let cls = 'neu';
+  if (abs >= 0.5) cls = (diff > 0) ? (invert ? 'good' : 'bad') : (invert ? 'bad' : 'good');
+  const pTxt = cmp > 0.5 ? ' · ' + (diff > 0 ? '+' : diff < 0 ? '−' : '') + pct(Math.abs(diff) / cmp * 100) : '';
+  const arrow = diff > 0.5 ? '▲ ' : diff < -0.5 ? '▼ ' : '';
+  const valTxt = opt.round ? sgn0(diff) : sgn(diff);
+  return `<span class="delta ${cls}">${arrow}${valTxt}${pTxt}</span>`;
+}
+
+// ---------- Estado Global da App ----------
+let CUR_D = null;
+const ST = { tab: 'mensal', monthIdx: 0, cmpMode: 'prev1', acct: 'revolut', openCats: new Set() };
+
+// Constrói séries mensais de categorias (9 heatRows + Outros e pontuais)
+function getMonthlyCatSeries(D) {
+  const n = D.months.length;
+  const rows = D.heatRows.map((name, i) => ({ name, vals: D.heatVals[i].map(r2) }));
+  const otherVals = Array.from({ length: n }, (_, m) => {
+    const hs = sum(rows.map((r) => r.vals[m]));
+    return Math.max(0, r2(D.spendEx[m] - hs));
+  });
+  rows.push({ name: 'Outros e pontuais', vals: otherVals });
+  return rows;
+}
+
+function getFixedMonth(D, m) {
+  const idxCasa = D.heatRows.indexOf('Casa e contas');
+  const idxEdu = D.heatRows.indexOf('Educação e infância');
+  const idxSub = D.heatRows.indexOf('Subscrições');
+  return r2((idxCasa >= 0 ? D.heatVals[idxCasa][m] : 0) + (idxEdu >= 0 ? D.heatVals[idxEdu][m] : 0) + (idxSub >= 0 ? D.heatVals[idxSub][m] : 0));
+}
+
+function getMonthBiggest(D, m) {
+  const mm = String(m + 1).padStart(2, '0');
+  return (D.biggest || []).filter((b) => b[0].slice(3, 5) === mm && !/crédito/i.test(b[2]));
+}
+
+function catDetailHtml(D, catName, m, cmpIdx, vals) {
+  const M = D.months;
+  const lines = [];
+  const C = D.continente, V = D.viaverde, N = D.nos, B = D.subs;
+  if (catName === 'Supermercado' && C) {
+    const cRev = C.revSpend[m] || 0, cCf = (C.cfAmt && C.cfAmt[m]) || 0, cOut = C.unAmt[m] || 0;
+    const cTot = r2(cRev + cCf + cOut);
+    const rest = Math.max(0, r2(vals[m] - cTot));
+    if (cTot > 0) lines.push(['Continente (total)', eur(cTot) + ` (${(C.revN[m] || 0) + ((C.cfN && C.cfN[m]) || 0) + (C.unN[m] || 0)} compras)`]);
+    if (cRev > 0) lines.push(['  · Continente via Revolut', eur(cRev)]);
+    if (cCf > 0) lines.push(['  · Continente via Coverflex', eur(cCf)]);
+    if (cOut > 0) lines.push(['  · Continente via Outro cartão', eur(cOut)]);
+    if (rest > 0.5) lines.push(['Outros supermercados (Mercadona, etc.)', eur(rest)]);
+  } else if (catName === 'Subscrições') {
+    if (N && N.m[m] > 0) lines.push(['NOS (internet e telemóvel · ActivoBank)', eur(N.m[m])]);
+    if (B) {
+      if (B.mRevolut[m] > 0) lines.push(['Subscrições Revolut', eur(B.mRevolut[m])]);
+      if (B.mActivo[m] > 0) lines.push(['Subscrições ActivoBank', eur(B.mActivo[m])]);
+      const charged = B.lista.filter((s) => s.m && s.m[m] > 0).sort((a, b) => b.m[m] - a.m[m]);
+      charged.slice(0, 6).forEach((s) => lines.push([`  · ${s.curto} (${s.pag})`, eur(s.m[m])]));
+    }
+  } else if (catName === 'Transportes e carro' && V) {
+    const vv = V.m[m] || 0;
+    const rest = Math.max(0, r2(vals[m] - vv));
+    if (V['t_Portagens'][m] > 0) lines.push(['Via Verde · Portagens', eur(V['t_Portagens'][m])]);
+    const pk = r2((V['t_Parques de estacionamento'][m] || 0) + (V['t_Estacionamento de rua'][m] || 0));
+    if (pk > 0) lines.push(['Via Verde · Parques e estacionamento', eur(pk)]);
+    if (V['t_Carregamento elétrico'][m] > 0) lines.push(['Via Verde · Carregamento elétrico', eur(V['t_Carregamento elétrico'][m])]);
+    if (rest > 0.5) lines.push(['Outros transportes / combustível (Revolut)', eur(rest)]);
+  } else if (catName === 'Casa e contas') {
+    lines.push(['Renda da casa (fixo mensal)', eur(300)]);
+    lines.push(['Painéis solares (fixo mensal)', eur(50)]);
+    const varCasa = Math.max(0, r2(vals[m] - 350));
+    if (varCasa > 0.5) lines.push(['Água, luz, gás e outras contas', eur(varCasa)]);
+  } else if (catName === 'Educação e infância') {
+    lines.push(['Mensalidades escolares e atividades', eur(vals[m])]);
+  } else if (catName === 'Restaurantes e cafés') {
+    lines.push(['Média anual desta categoria', eur(sum(vals) / vals.length) + '/mês']);
+    if (D.coverflex && D.coverflex.outM[m] > 0) lines.push(['Nota: inclui pagamentos Coverflex fora do Continente', eur(D.coverflex.outM[m]) + ' total CF']);
+  } else if (catName === 'Outros e pontuais') {
+    lines.push(['Inclui seguros, impostos, lazer, transferências e outros', eur(vals[m])]);
+  }
+
+  // Acrescenta movimentos relevantes da lista biggest nesse mês
+  const bigM = getMonthBiggest(D, m).filter((b) => {
+    const c = b[2].toLowerCase();
+    if (catName === 'Outros e pontuais') return /seguro|transf|imposto|lazer|outro/.test(c);
+    return c.includes(catName.toLowerCase().slice(0, 5));
+  });
+  bigM.forEach((b) => lines.push([`Destaque (${b[0]}): ${b[1]}`, eur(b[3])]));
+
+  // Referência de principais comerciantes anuais da categoria
+  const refMap = {
+    'Compras': ['Amazon', 'IKEA', 'Decathlon'],
+    'Supermercado': ['Continente', 'Mercadona'],
+    'Viagens': ['Ryanair', 'Booking.com'],
+    'Educação e infância': ['Casa do Povo de Tadim', 'Artesmusivi'],
+    'Restaurantes e cafés': ['O Costa Rest']
+  };
+  const refs = (refMap[catName] || []).map((k) => D.merchants.find((x) => x[0].includes(k))).filter(Boolean);
+
+  const maxV = Math.max(...vals, 1);
+  const spark = `<div class="spark" aria-label="Evolução anual de ${esc(catName)}">${vals.map((v, i) => {
+    const h = Math.max(4, Math.round((v / maxV) * 32));
+    const cls = i === m ? ' cur' : (i === cmpIdx ? ' cmp' : '');
+    return `<div class="spark-col${cls}" title="${esc(M[i])}: ${eur(v)}"><div class="spark-bar" style="height:${h}px"></div><span>${esc(M[i].slice(0, 1))}</span></div>`;
+  }).join('')}</div>`;
+
+  return `<div class="cat-detail">
+    <div><h4>Detalhe em ${esc(MONTHS_FULL[m])}</h4>
+      <div class="kv-list">${lines.length ? lines.map((l) => `<div class="kv-row"><span>${esc(l[0])}</span><strong>${esc(l[1])}</strong></div>`).join('') : `<div class="kv-row"><span>Total na categoria</span><strong>${eur(vals[m])}</strong></div>`}</div>
+    </div>
+    ${refs.length ? `<div><h4>Principais comerciantes no ano</h4><div class="kv-list">${refs.map((r) => `<div class="kv-row"><span>${esc(r[0])} (${r[2]} pag.)</span><strong>${eur(r[1])}</strong></div>`).join('')}</div></div>` : ''}
+    <div><h4>Ritmo ao longo do ano (verde = mês atual${cmpIdx >= 0 ? ', amarelo = comparado' : ''})</h4>${spark}</div>
+  </div>`;
+}
+
+// ---------- Renderização: Separador 1 — MENSAL ----------
+function buildMensalHtml(D) {
+  const M = D.months, n = M.length, m = ST.monthIdx, mode = ST.cmpMode;
+  const cmpIdx = mode === 'prev1' ? m - 1 : mode === 'prev2' ? m - 2 : -1;
+  const isAvg = mode === 'avg';
+  const hasCmp = isAvg || cmpIdx >= 0;
+  const cmpLabel = isAvg ? 'média anual' : (cmpIdx >= 0 ? MONTHS_FULL[cmpIdx].toLowerCase() : (mode === 'prev1' ? 'sem mês anterior' : 'sem 2 meses antes'));
+
+  const curTot = D.spendEx[m];
+  const cmpTot = isAvg ? r2(D.totalEx / n) : (cmpIdx >= 0 ? D.spendEx[cmpIdx] : 0);
+
+  const curFix = getFixedMonth(D, m);
+  const curVar = Math.max(0, r2(curTot - curFix));
+  const fixPct = curTot > 0 ? curFix / curTot * 100 : 0;
+  const cmpFix = isAvg ? r2(sum(M.map((_, i) => getFixedMonth(D, i))) / n) : (cmpIdx >= 0 ? getFixedMonth(D, cmpIdx) : 0);
+
+  const curCf = D.spendCoverflex[m] || 0;
+  const curOwn = Math.max(0, r2(curTot - curCf));
+  const cfPct = curTot > 0 ? curCf / curTot * 100 : 0;
+
+  const savNet = r2(D.savDep[m] - D.savWd[m]);
+
+  // Categorias ordenadas pela maior variação absoluta (ou pelo valor se não houver comparação)
+  const catSeries = getMonthlyCatSeries(D);
+  const catRows = catSeries.map((c) => {
+    const cur = c.vals[m];
+    const cmp = isAvg ? r2(sum(c.vals) / n) : (cmpIdx >= 0 ? c.vals[cmpIdx] : 0);
+    const diff = hasCmp ? r2(cur - cmp) : cur;
+    return { name: c.name, cur, cmp, diff, vals: c.vals };
+  }).filter((c) => c.cur > 0 || (hasCmp && c.cmp > 0));
+  catRows.sort((a, b) => hasCmp ? Math.abs(b.diff) - Math.abs(a.diff) : b.cur - a.cur);
+  const maxAbs = Math.max(...catRows.map((c) => hasCmp ? Math.abs(c.diff) : c.cur), 1);
+
+  // Drivers "O que explica o desvio"
+  const drivers = [];
+  const C = D.continente, V = D.viaverde, N = D.nos, B = D.subs;
+  const addDrv = (title, sub, curV, cmpV) => {
+    const d = hasCmp ? r2(curV - cmpV) : curV;
+    if (Math.abs(d) >= 1) drivers.push({ title, sub, curV, cmpV, diff: d });
+  };
+  if (C) {
+    const cArr = M.map((_, i) => r2((C.revSpend[i] || 0) + ((C.cfAmt && C.cfAmt[i]) || 0) + (C.unAmt[i] || 0)));
+    const cmpV = isAvg ? r2(sum(cArr) / n) : (cmpIdx >= 0 ? cArr[cmpIdx] : 0);
+    addDrv('Continente', 'Supermercado (Revolut + Coverflex + Outro)', cArr[m], cmpV);
+  }
+  if (V) {
+    const cmpV = isAvg ? r2(sum(V.m) / n) : (cmpIdx >= 0 ? V.m[cmpIdx] : 0);
+    addDrv('Via Verde', 'Portagens, parques e carregamento elétrico', V.m[m], cmpV);
+  }
+  if (N) {
+    const cmpV = isAvg ? r2(sum(N.m) / n) : (cmpIdx >= 0 ? N.m[cmpIdx] : 0);
+    addDrv('NOS (telecomunicações)', 'Fatura debitada no ActivoBank', N.m[m], cmpV);
+  }
+  if (B) {
+    const sArr = M.map((_, i) => r2(B.mRevolut[i] + B.mActivo[i]));
+    const cmpV = isAvg ? r2(sum(sArr) / n) : (cmpIdx >= 0 ? sArr[cmpIdx] : 0);
+    addDrv('Subscrições (Revolut + ActivoBank)', 'Débitos mensais e renovações anuais', sArr[m], cmpV);
+  }
+  // Adiciona categorias não cobertas acima (Compras, Restaurantes, Casa, Educação, Viagens, Saúde, Outros)
+  catRows.forEach((c) => {
+    if (c.name === 'Subscrições') return;
+    if (c.name === 'Supermercado' && C) {
+      const cArr = M.map((_, i) => r2((C.revSpend[i] || 0) + ((C.cfAmt && C.cfAmt[i]) || 0) + (C.unAmt[i] || 0)));
+      const restCur = Math.max(0, r2(c.cur - cArr[m]));
+      const restCmp = isAvg ? r2(sum(M.map((_, i) => Math.max(0, r2(c.vals[i] - cArr[i])))) / n) : (cmpIdx >= 0 ? Math.max(0, r2(c.vals[cmpIdx] - cArr[cmpIdx])) : 0);
+      addDrv('Outros supermercados', 'Mercadona e restantes supermercados', restCur, restCmp);
+      return;
+    }
+    if (c.name === 'Transportes e carro' && V) {
+      const restCur = Math.max(0, r2(c.cur - V.m[m]));
+      const restCmp = isAvg ? r2(sum(M.map((_, i) => Math.max(0, r2(c.vals[i] - V.m[i])))) / n) : (cmpIdx >= 0 ? Math.max(0, r2(c.vals[cmpIdx] - V.m[cmpIdx])) : 0);
+      addDrv('Outros transportes', 'Combustível e transportes fora da Via Verde', restCur, restCmp);
+      return;
+    }
+    const bigNote = getMonthBiggest(D, m).find((b) => (c.name === 'Outros e pontuais' ? /seguro|transf|imposto|lazer/i.test(b[2]) : b[2].toLowerCase().includes(c.name.toLowerCase().slice(0, 5))));
+    addDrv(c.name, bigNote ? `Inclui ${bigNote[1]} (${eur(bigNote[3])})` : `Categoria em ${MONTHS_FULL[m]}`, c.cur, c.cmp);
+  });
+  drivers.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+  const topDrivers = drivers.slice(0, 5);
+
+  // Fontes do mês
+  const srcRows = [
+    ['Revolut', D.spendRev[m], 'rev'],
+    ['Coverflex', D.spendCoverflex[m], 'cf'],
+    ['Outro cartão', D.spendOther[m], ''],
+    ['Via Verde', D.spendViaVerde[m], 'vv'],
+    ['NOS', D.spendNos[m], 'nos'],
+    ['Subs ActivoBank', D.spendSubsAb[m], 'ab']
+  ].filter((x) => x[1] > 0);
+
+  return `
+  <div class="ctrl-bar full">
+    <div class="month-nav" aria-label="Selecionar mês">
+      <button type="button" id="m-prev" ${m === 0 ? 'disabled' : ''} aria-label="Mês anterior">‹</button>
+      <select id="month-sel" aria-label="Mês">${M.map((lbl, i) => `<option value="${i}"${i === m ? ' selected' : ''}>${esc(MONTHS_FULL[i])} 2026</option>`).join('')}</select>
+      <button type="button" id="m-next" ${m === n - 1 ? 'disabled' : ''} aria-label="Mês seguinte">›</button>
+    </div>
+    <div class="seg-ctrl" id="cmp-toggle" role="tablist" aria-label="Comparar com">
+      <button type="button" data-cmp="prev1" class="${mode === 'prev1' ? 'on' : ''}" role="tab" aria-selected="${mode === 'prev1'}">Mês anterior</button>
+      <button type="button" data-cmp="prev2" class="${mode === 'prev2' ? 'on' : ''}" role="tab" aria-selected="${mode === 'prev2'}">2 meses antes</button>
+      <button type="button" data-cmp="avg" class="${mode === 'avg' ? 'on' : ''}" role="tab" aria-selected="${mode === 'avg'}">Média anual</button>
+    </div>
+  </div>
+
+  ${!hasCmp ? `<div class="callout full">Em <b>${esc(MONTHS_FULL[m])}</b> não há dados de <b>${esc(mode === 'prev1' ? 'mês anterior' : '2 meses antes')}</b>. Podes comparar com a <b>Média anual</b> acima.</div>` : ''}
+
+  <div class="metrics full">
+    <div class="m">
+      <div class="m-top"><span>Total gasto · ${esc(M[m])}</span>${hasCmp ? deltaBadge(curTot, cmpTot) : '<span class="delta neu">Sem base</span>'}</div>
+      <b>${eur(curTot)}</b>
+      <i>${hasCmp ? `vs ${eur(cmpTot)} (${esc(cmpLabel)})` : `${D.nPay[m]} pagamentos no mês`}${D.credit[m] > 0 ? ` · +${eur(D.credit[m])} crédito auto fora` : ''}</i>
+    </div>
+    <div class="m">
+      <div class="m-top"><span>Fixos vs Variáveis</span>${hasCmp ? deltaBadge(curFix, cmpFix, { round: true }) : ''}</div>
+      <b>${pct(fixPct)} fixos</b>
+      <div class="split-bar" aria-hidden="true"><i style="width:${fixPct.toFixed(1)}%;background:var(--g)"></i><i style="width:${(100 - fixPct).toFixed(1)}%;background:var(--bar-alt)"></i></div>
+      <div class="split-leg"><span>Fixos <strong>${eur0(curFix)}</strong></span><span>Variáveis <strong>${eur0(curVar)}</strong></span></div>
+    </div>
+    <div class="m">
+      <div class="m-top"><span>Dinheiro próprio vs Coverflex</span><span class="delta neu">${D.nPay[m]} pag.</span></div>
+      <b>${eur(curOwn)}</b>
+      <div class="split-bar" aria-hidden="true"><i style="width:${(100 - cfPct).toFixed(1)}%;background:var(--g)"></i><i style="width:${cfPct.toFixed(1)}%;background:var(--cf)"></i></div>
+      <div class="split-leg"><span>Próprio <strong>${pct(100 - cfPct)}</strong></span><span>Coverflex <strong>${eur(curCf)}</strong></span></div>
+    </div>
+    <div class="m">
+      <div class="m-top"><span>Poupança em ${esc(M[m])}</span><span class="delta ${savNet >= 0 ? 'good' : 'bad'}">${savNet >= 0 ? 'Reforçou' : 'Retirou'}</span></div>
+      <b>${sgn(savNet)}</b>
+      <i>Saldo no fim do mês: ${eur(D.savBal[m])}</i>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>Onde gastaste mais ou menos</h3>
+      <small>${hasCmp ? `Ordenado pelo maior desvio vs ${esc(cmpLabel)} · toca para detalhar` : 'Ordenado pelo valor · toca para detalhar'}</small>
+    </div>
+    <div class="cat-list">
+      ${catRows.map((c) => {
+        const isOpen = ST.openCats.has(c.name);
+        const w = Math.max(4, Math.min(100, Math.round((hasCmp ? Math.abs(c.diff) : c.cur) / maxAbs * 100)));
+        const barCls = !hasCmp ? 'eq' : (c.diff > 0.5 ? 'up' : c.diff < -0.5 ? 'dn' : 'eq');
+        return `<div class="cat-item${isOpen ? ' open' : ''}" data-cat="${esc(c.name)}">
+          <button type="button" class="cat-btn" aria-expanded="${isOpen}">
+            <div class="cat-row1">
+              <span class="cat-name">${ICONS.chev}<span>${esc(c.name)}</span></span>
+              <span class="cat-amt">${eur(c.cur)}</span>
+            </div>
+            <div class="cat-row2">
+              <span class="cat-cmp">${hasCmp ? `${esc(cmpLabel)}: ${eur(c.cmp)}` : `${pct(c.cur / (curTot || 1) * 100)} do mês`}</span>
+              ${hasCmp ? deltaBadge(c.cur, c.cmp, { round: true }) : ''}
+            </div>
+            <div class="cat-bar-track"><div class="cat-bar-fill ${barCls}" style="width:${w}%"></div></div>
+          </button>
+          ${isOpen ? catDetailHtml(D, c.name, m, cmpIdx, c.vals) : ''}
+        </div>`;
+      }).join('')}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>${hasCmp ? 'O que explica o desvio' : 'Maiores gastos do mês'}</h3>
+      <small>${hasCmp ? `Top 5 contributos face a ${esc(cmpLabel)}` : `Top 5 em ${esc(MONTHS_FULL[m])}`}</small>
+    </div>
+    <div class="drv-list">
+      ${topDrivers.map((d) => `<div class="drv-item">
+        <div class="drv-info">
+          <div class="drv-title">${esc(d.title)}</div>
+          <div class="drv-sub">${esc(d.sub)} · ${eur(d.curV)}${hasCmp ? ` (vs ${eur(d.cmpV)})` : ''}</div>
+        </div>
+        <div class="drv-val">${hasCmp ? deltaBadge(d.curV, d.cmpV, { round: true }) : `<strong>${eur(d.curV)}</strong>`}</div>
+      </div>`).join('')}
+    </div>
+    <h3 style="margin:16px 0 8px">Origem do dinheiro em ${esc(MONTHS_FULL[m])}</h3>
+    <div class="kv-list">
+      ${srcRows.map((s) => `<div class="kv-row"><span><span class="tag ${s[2]}">${esc(s[0])}</span></span><strong>${eur(s[1])} · ${pct(s[1] / (curTot || 1) * 100)}</strong></div>`).join('')}
+    </div>
+  </div>
+  `;
+}
+
+// ---------- Renderização: Separador 2 — ANUAL (YTD) ----------
+function buildAnualHtml(D) {
+  const M = D.months, n = M.length;
+  const spend = M.map((_, i) => D.spendEx[i] + D.credit[i]);
+  const totAll = sum(spend), avgM = D.totalEx / n;
+  const hiI = D.spendEx.indexOf(Math.max(...D.spendEx));
+  const loI = D.spendEx.indexOf(Math.min(...D.spendEx));
+  const fixPctY = D.totalFixed / D.totalEx * 100;
+  const savNet = D.savDep.map((d, i) => r2(d - D.savWd[i])), totSav = r2(sum(savNet)), pos = savNet.filter((v) => v > 0).length;
+  const hasCf = !!(D.totalCoverflex > 0), hasVv = !!(D.totalViaVerde > 0), hasNos = !!(D.totalNos > 0), hasSb = !!(D.totalSubsAb > 0);
+
+  const ytdChart = stackedColumns(
+    M,
+    [D.spendRev, ...(hasCf ? [D.spendCoverflex] : []), D.spendOther, ...(hasVv ? [D.spendViaVerde] : []), ...(hasNos ? [D.spendNos] : []), ...(hasSb ? [D.spendSubsAb] : [])],
+    ['var(--g)', ...(hasCf ? ['var(--cf)'] : []), 'var(--bar-alt)', ...(hasVv ? ['var(--vv)'] : []), ...(hasNos ? ['var(--nos)'] : []), ...(hasSb ? ['var(--sb)'] : [])],
+    { names: ['Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', ...(hasVv ? ['Via Verde'] : []), ...(hasNos ? ['NOS'] : []), ...(hasSb ? ['Subs ActivoBank'] : [])], avgLine: avgM, openMonth: true, aria: 'Evolução mensal de gastos com média anual', id: 'ytd' }
+  );
+
+  return `
+  <div class="sec-head full"><h2>Resumo Anual (YTD)</h2><span class="sub-lbl">${esc(D.period)} · sem crédito auto</span></div>
+  <div class="metrics full">
+    <div class="m"><span>Total acumulado</span><b>${eur(D.totalEx)}</b><i>com crédito auto: ${eur(totAll)}</i></div>
+    <div class="m"><span>Média mensal</span><b>${eur(avgM)}</b><i>${n} meses (${esc(D.period)})</i></div>
+    <div class="m"><span>Melhor / Pior mês</span><b>${eur0(D.spendEx[loI])} / ${eur0(D.spendEx[hiI])}</b><i>mín. ${esc(M[loI])} · máx. ${esc(M[hiI])}</i></div>
+    <div class="m"><span>Fixos vs Variáveis</span><b>${pct(fixPctY)} fixos</b><i>${eur(D.totalFixed)} fixos · ${eur(D.totalEx - D.totalFixed)} variáveis</i></div>
+  </div>
+
+  <div class="card full">
+    <div class="card-head"><h3>Evolução mês a mês</h3><small>Toca numa barra para abrir esse mês no separador Mensal</small></div>
+    ${ytdChart}
+    <div class="legend">
+      <span><i style="background:transparent;border-top:2px dashed var(--mut);height:0;border-radius:0;width:14px"></i>Média (${eur0(avgM)})</span>
+      <span><i style="background:var(--g)"></i>Revolut</span>
+      ${hasCf ? '<span><i style="background:var(--cf)"></i>Coverflex</span>' : ''}
+      <span><i style="background:var(--bar-alt)"></i>Outro</span>
+      ${hasVv ? '<span><i style="background:var(--vv)"></i>Via Verde</span>' : ''}
+      ${hasNos ? '<span><i style="background:var(--nos)"></i>NOS</span>' : ''}
+      ${hasSb ? '<span><i style="background:var(--sb)"></i>Subs ActivoBank</span>' : ''}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Peso por categoria</h3><small>Sobre ${eur(D.totalEx)}</small></div>
+    ${hbars(D.cats, D.totalEx)}
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Top comerciantes do ano</h3><small>Maiores destinos de gasto</small></div>
+    ${table(['Comerciante', 'Total', 'Pag.', 'Média'], D.merchants.slice(0, 14).map((x) => [x[0], eur(x[1]), String(x[2]), eur(x[1] / x[2])]), ['w', 'n', 'n', 'n'])}
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Poupança (Boosted / Cash Funds)</h3><small>Líquido ${sgn(totSav)} · reforçou ${pos}/${n} meses</small></div>
+    ${stackedColumns(M, [savNet.map((v) => Math.max(v, 0)), savNet.map((v) => Math.max(-v, 0))], ['var(--g)', 'var(--warn)'], { names: ['Reforçou', 'Retirou'], signed: savNet, aria: 'Poupança líquida por mês', id: 'poup' })}
+    <div class="legend"><span><i style="background:var(--g)"></i>Reforçou</span><span><i style="background:var(--warn)"></i>Retirou mais do que depositou</span></div>
+    <p class="note" style="margin-top:10px">${esc(D.savNote)}</p>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Saldo e movimentos de poupança</h3><small>Saldo atual: ${eur(D.savBal[n - 1])}</small></div>
+    ${table(['Mês', 'Reforçou?', 'Líquido', 'Saldo'], M.map((m, i) => [m, { html: savNet[i] > 0 ? '<span class="yes">Sim</span>' : '<span class="no">Não</span>' }, sgn(savNet[i]), eur(D.savBal[i])]), ['', '', 'n', 'n'])}
+  </div>
+  `;
+}
+
+// ---------- Renderização: Separador 3 — FIXOS E SUBSCRIÇÕES ----------
+function buildFixosHtml(D) {
+  const M = D.months, n = M.length, B = D.subs, N = D.nos;
+  const mo3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const baseMensal = r2((D.totalFixed / n) + (B ? B.porMesEstimado : 0) + (N ? N.mediaMensal : 0));
+
+  let subsHtml = '';
+  if (B) {
+    const L = B.lista;
+    const ativas = L.filter((s) => s.estado !== 'terminada');
+    const fim = L.filter((s) => s.estado === 'terminada');
+    const pend = B.pendentes || [];
+    const ordem = (a, b) => (a.pag === b.pag ? 0 : a.pag === 'Revolut' ? -1 : 1);
+    const sub2 = (t) => '<br><span style="color:var(--mut);font-size:11px">' + esc(t) + '</span>';
+    const tagPag = (p) => `<span class="tag ${p === 'Revolut' ? 'rev' : 'ab'}">${esc(p)}</span>`;
+    const who = (s, extra) => ({ html: esc(s.curto) + (s.estado === 'confirmar' || s.pendente ? ' *' : '') + ' ' + tagPag(s.pag) + sub2(extra) });
+    const money = (s) => ({ html: eur(s.precoAtual) + sub2(s.freq === 'anual' ? 'por ano' : 'por mês') });
+    const rowA = (s) => [who(s, 'dia ' + s.dia + (s.viaApple ? ' · via Apple' : '')), money(s), eur(s.total)];
+    const pendRows = pend.map((p) => [who(Object.assign({ pendente: true }, p), 'dia ' + p.dia + ' · entra em dezembro'), { html: eur(p.valor) + sub2('por mês') }, eur(0)]);
+
+    subsHtml = `
+    <div class="card">
+      <div class="card-head"><h3>Subscrições ativas (${B.nAtivas})</h3><small>${eur(B.porMesEstimado)}/mês · Revolut ${eur(B.porMesRevolut)} + ActivoBank ${eur(B.porMesActivo)}</small></div>
+      ${table(['Subscrição', 'Valor', 'Gasto YTD'], [...ativas.slice().sort(ordem).map(rowA), ...pendRows], ['w', 'n', 'n'])}
+      <p class="note" style="margin-top:10px">${esc(B.notaAtivas || '')}</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Subscrições por mês</h3><small>Total jan–nov: ${eur(B.total)} (${B.nPagamentos} pag.)</small></div>
+      ${stackedColumns(M, [B.mRevolut, B.mActivo], ['var(--g)', 'var(--sb)'], { names: ['Revolut', 'ActivoBank'], aria: 'Subscrições por mês', id: 'sbm' })}
+      <div class="legend"><span><i style="background:var(--g)"></i>Revolut (${eur(B.totalRevolut)})</span><span><i style="background:var(--sb)"></i>ActivoBank (${eur(B.totalActivo)})</span></div>
+    </div>`;
+  }
+
+  let nosHtml = '';
+  if (N) {
+    const hiN = N.m.indexOf(Math.max(...N.m)), loN = N.m.indexOf(Math.min(...N.m)), pd = N.porDebitar && N.porDebitar[0];
+    nosHtml = `
+    <div class="card">
+      <div class="card-head"><h3>NOS: internet e telemóvel</h3><small>Dia ${N.diaDebito} · ActivoBank · variação ${sgn(N.variacao)}</small></div>
+      ${columns(M, N.m, hiN, { aria: 'NOS por mês', id: 'nosm', name: 'NOS' })}
+      <p class="note" style="margin-top:10px">Total jan–nov: <b>${eur(N.total)}</b> · Média por mês: <b>${eur(N.mediaMensal)}</b> (mediana ${eur(N.mediana)}). Máx. ${esc(M[hiN])} (${eur(N.m[hiN])}), mín. ${esc(M[loN])} (${eur(N.m[loN])}).${pd ? ` Fatura de ${esc(pd.mesFatura)} (${eur(pd.valor)}) debita em dezembro.` : ''}</p>
+    </div>`;
+  }
+
+  const endBlock = B ? (() => {
+    const fim = B.lista.filter((s) => s.estado === 'terminada');
+    return `<div class="card full">
+      <div class="card-head"><h3>Canceladas recentemente e pendentes</h3><small>${fim.length} terminadas</small></div>
+      ${table(['Serviço', 'Período', 'Valor', 'Gasto YTD'], fim.map((s) => [s.curto + ' (' + s.pag + ')', mo3[Number(s.primeiroMes.slice(5)) - 1] + '–' + mo3[Number(s.ultimoMes.slice(5)) - 1], eur(s.precoAtual) + (s.freq === 'anual' ? '/ano' : '/mês'), eur(s.total)]), ['w', '', 'n', 'n'])}
+      <p class="note" style="margin-top:10px">${esc(B.aviso || '')}</p>
+    </div>`;
+  })() : '';
+
+  return `
+  <div class="sec-head full"><h2>Fixos e Subscrições</h2><span class="sub-lbl">Compromissos mensais, NOS e subscrições ativas</span></div>
+  <div class="metrics full">
+    <div class="m"><span>Custo fixo base / mês</span><b>${eur(baseMensal)}</b><i>anualizado: ${eur(baseMensal * 12)}/ano</i></div>
+    ${B ? `<div class="m"><span>Subscrições ativas</span><b>${eur(B.porMesEstimado)}/mês</b><i>${B.nAtivas} ativas (mensais ${eur(B.mensalAtivo)} + anuais ${eur(B.anualMensalizado)})</i></div>` : ''}
+    ${N ? `<div class="m"><span>NOS · média por mês</span><b>${eur(N.mediaMensal)}</b><i>Total jan–nov ${eur(N.total)} · Dia ${N.diaDebito}</i></div>` : ''}
+    ${B ? `<div class="m"><span>Já gasto em subscrições</span><b>${eur(B.total)}</b><i>Revolut ${eur(B.totalRevolut)} + ActivoBank ${eur(B.totalActivo)}</i></div>` : ''}
+  </div>
+
+  ${subsHtml}
+  ${nosHtml}
+
+  <div class="card">
+    <div class="card-head"><h3>Pagamentos fixos e recorrentes</h3><small>Casa, educação e contratos</small></div>
+    ${table(['Pagamento', 'Valor típico', 'Meses', 'Total'], D.recurring, ['w', 'n', 'n', 'n'])}
+  </div>
+
+  ${endBlock}
+  `;
+}
+
+// ---------- Renderização: Separador 4 — CONTAS E SERVIÇOS ----------
+function buildContasHtml(D) {
+  const M = D.months, n = M.length, acct = ST.acct;
+  const spend = M.map((_, i) => D.spendEx[i] + D.credit[i]);
+  const hasCf = !!(D.totalCoverflex > 0), hasVv = !!(D.totalViaVerde > 0), hasNos = !!(D.totalNos > 0), hasSb = !!(D.totalSubsAb > 0);
+
+  let body = '';
+  if (acct === 'revolut') {
+    const revN = sum(D.nPayRev || D.nPay), recTot = r2(sum(D.fromPeople)), topTot = r2(sum(D.selfTopup));
+    body = `
+    <div class="metrics full">
+      <div class="m"><span>Total Revolut (sem crédito)</span><b>${eur(D.totalRev)}</b><i>${revN} pagamentos em ${n} meses</i></div>
+      <div class="m"><span>Média mensal Revolut</span><b>${eur(D.totalRev / n)}</b><i>${pct(D.totalRev / D.totalEx * 100)} do gasto global</i></div>
+      <div class="m"><span>Recebido de pessoas</span><b>${eur(recTot)}</b><i>transferências recebidas</i></div>
+      <div class="m"><span>Carregamentos próprios</span><b>${eur(topTot)}</b><i>não contam como gasto</i></div>
+    </div>
+    <div class="card full">
+      <div class="card-head"><h3>Detalhe mensal por conta</h3><small>Total = Revolut + Coverflex + Outro + Via Verde + NOS + Subs ActivoBank</small></div>
+      ${table(
+        ['Mês', 'Total', 'Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', ...(hasVv ? ['Via Verde'] : []), ...(hasNos ? ['NOS'] : []), ...(hasSb ? ['Subs ActivoBank'] : []), 'Pag.'],
+        M.map((m, i) => [m, eur(spend[i]), eur(D.spendRev[i]), ...(hasCf ? [eur(D.spendCoverflex[i])] : []), eur(D.spendOther[i]), ...(hasVv ? [eur(D.spendViaVerde[i])] : []), ...(hasNos ? [eur(D.spendNos[i])] : []), ...(hasSb ? [eur(D.spendSubsAb[i])] : []), String(D.nPay[i])]),
+        ['', 'n', 'n', ...(hasCf ? ['n'] : []), 'n', ...(hasVv ? ['n'] : []), ...(hasNos ? ['n'] : []), ...(hasSb ? ['n'] : []), 'n']
+      )}
+      <p class="note" style="margin-top:10px">${esc(D.creditNote)}</p>
+    </div>`;
+  } else if (acct === 'coverflex' && D.coverflex) {
+    const F = D.coverflex, net = M.map((_, i) => r2(F.inM[i] - F.outM[i]));
+    const dec = F.dec;
+    const decHtml = (dec && (dec.inAmt || dec.outAmt || (dec.items && dec.items.length))) ? (() => {
+      const rows = (dec.items || []).map((r) => {
+        const [y, mm, dd] = r[0].split('-');
+        return [dd + '/' + mm, r[1] + (r[3] === 'in' ? ' (carregamento)' : ''), r[3] === 'in' ? sgn(r[2]) : eur(r[2])];
+      });
+      return `<div class="card">
+        <div class="card-head"><h3>${esc(dec.title || 'Mês em curso')}</h3><small>Fora dos totais jan–nov · já incluído no saldo atual</small></div>
+        ${table(['Data', 'Movimento', 'Valor'], rows, ['', 'w', 'n'])}
+      </div>`;
+    })() : '';
+    body = `
+    <div class="metrics full">
+      <div class="m"><span>Entrou (subsídio)</span><b>${eur(F.inTotal)}</b><i>${F.inCount} carregamentos (não é gasto)</i></div>
+      <div class="m"><span>Saiu (despesas)</span><b>${eur(F.outTotal)}</b><i>${F.outCount} pagamentos, média ${eur(F.outTotal / F.outCount)}</i></div>
+      <div class="m"><span>Saldo atual</span><b>${eur(F.balance)}</b><i>o que o Coverflex mostra</i></div>
+      <div class="m"><span>Já nas faturas Continente</span><b>${eur(F.matTotal)}</b><i>${F.matCount} pagamentos, contam 1 vez</i></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Entrou vs Saiu por mês</h3><small>Diferença jan–nov: ${sgn(r2(F.inTotal - F.outTotal))}</small></div>
+      ${pairColumns(M, [F.inM, F.outM], ['var(--g)', 'var(--cf)'], { names: ['Entrou', 'Saiu'], net, aria: 'Coverflex entrou e saiu por mês', id: 'cfm' })}
+      <div class="legend"><span><i style="background:var(--g)"></i>Entrou</span><span><i style="background:var(--cf)"></i>Saiu</span></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Onde foi o dinheiro</h3><small>Categorias e top comerciantes Coverflex</small></div>
+      ${hbars(F.cats, F.outTotal)}
+      <div style="margin-top:12px">${table(['Comerciante', 'Total', 'Pag.'], F.merchants.slice(0, 6).map((x) => [x[0], eur(x[1]), String(x[2])]), ['w', 'n', 'n'])}</div>
+    </div>
+    ${decHtml}
+    <div class="card">
+      <div class="card-head"><h3>Cruzamento Continente</h3><small>Sem duplicação</small></div>
+      ${stackedColumns(M, [F.matM, F.unM], ['var(--bar-alt)', 'var(--cf)'], { names: ['Com fatura Continente', 'Sem fatura'], aria: 'Coverflex com e sem fatura', id: 'cfx' })}
+      <div class="legend"><span><i style="background:var(--bar-alt)"></i>Com fatura Continente (${eur(F.matTotal)})</span><span><i style="background:var(--cf)"></i>Sem fatura (${eur(F.unTotal)})</span></div>
+    </div>`;
+  } else if (acct === 'continente' && D.continente) {
+    const C = D.continente, rt = r2(sum(C.revSpend)), rn = sum(C.revN), cf = C.cfAmt || M.map(() => 0), cfN = C.cfN || M.map(() => 0), cfA = r2(sum(cf)), cfC = sum(cfN), unN = sum(C.unN), unA = r2(sum(C.unAmt));
+    const totM = C.revSpend.map((v, i) => r2(v + cf[i] + (C.unAmt[i] || 0)));
+    const grand = r2(rt + cfA + unA), cT = r2(sum(C.catsTot.map((c) => c[1])));
+    body = `
+    <div class="metrics full">
+      <div class="m"><span>Total Continente</span><b>${eur(grand)}</b><i>Revolut + Coverflex + Outro</i></div>
+      <div class="m"><span>Revolut</span><b>${eur(rt)}</b><i>${rn} compras, média ${eur(rt / rn)}</i></div>
+      <div class="m"><span>Coverflex</span><b>${eur(cfA)}</b><i>${cfC} pagamentos (cartão refeição)</i></div>
+      <div class="m"><span>Outro cartão</span><b>${eur(unA)}</b><i>${unN} faturas (entra nos totais)</i></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Continente por mês</h3><small>Por meio de pagamento</small></div>
+      ${stackedColumns(M, [C.revSpend, cf, C.unAmt], ['var(--g)', 'var(--cf)', 'var(--bar-alt)'], { names: ['Revolut', 'Coverflex', 'Outro'], aria: 'Continente por mês', id: 'cnt' })}
+      <div class="legend"><span><i style="background:var(--g)"></i>Revolut</span><span><i style="background:var(--cf)"></i>Coverflex</span><span><i style="background:var(--bar-alt)"></i>Outro</span></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>O que se compra</h3><small>Pelas faturas detalhadas (${eur(cT)})</small></div>
+      ${hbars(C.catsTot, cT)}
+    </div>
+    <div class="card full">
+      <div class="card-head"><h3>Tabela mensal Continente</h3><small>Faturas cruzadas sem duplicar</small></div>
+      ${table(['Mês', 'Revolut', 'Coverflex', 'Outro', 'Total', 'Nº'], M.map((m, i) => [m, eur(C.revSpend[i]), eur(cf[i]), eur(C.unAmt[i]), eur(totM[i]), String(C.revN[i] + cfN[i] + C.unN[i])]), ['', 'n', 'n', 'n', 'n', 'n'])}
+    </div>`;
+  } else if (acct === 'viaverde' && D.viaverde) {
+    const V = D.viaverde, tp = V.porTipo, pk = tp['Parques de estacionamento'] + tp['Estacionamento de rua'];
+    const pkM = M.map((_, i) => r2(V['t_Parques de estacionamento'][i] + V['t_Estacionamento de rua'][i]));
+    const sp = V.setembro, pd = V.pendente;
+    body = `
+    <div class="metrics full">
+      <div class="m"><span>Total jan–nov</span><b>${eur(V.total)}</b><i>${V.nLinhas} passagens, parques e carregamentos</i></div>
+      <div class="m"><span>Média por mês</span><b>${eur(V.mediaMensal)}</b><i>${n} meses, mês do débito (ActivoBank)</i></div>
+      <div class="m"><span>Portagens</span><b>${eur(tp['Portagens'])}</b><i>${pct(tp['Portagens'] / V.total * 100)} do total</i></div>
+      <div class="m"><span>Carregamento elétrico</span><b>${eur(tp['Carregamento elétrico'])}</b><i>${pct(tp['Carregamento elétrico'] / V.total * 100)} (${V.debitosDiretos} débitos diretos)</i></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Via Verde por mês e por tipo</h3><small>Débito no ActivoBank</small></div>
+      ${stackedColumns(M, [V['t_Portagens'], pkM, V['t_Carregamento elétrico']], ['var(--vv)', 'var(--bar-alt)', 'var(--g)'], { names: ['Portagens', 'Parques e estacionamento', 'Carregamento elétrico'], aria: 'Via Verde por mês', id: 'vvm' })}
+      <div class="legend"><span><i style="background:var(--vv)"></i>Portagens</span><span><i style="background:var(--bar-alt)"></i>Parques</span><span><i style="background:var(--g)"></i>Carregamento elétrico</span></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Portagens mais frequentes</h3><small>Ida e volta juntas</small></div>
+      ${table(['Lanço', 'Vezes', 'Total', 'Cada'], V.lancos.slice(0, 6).map((l) => [l.lanco, String(l.n), eur(l.total), eur(l.total / l.n)]), ['w', 'n', 'n', 'n'])}
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Tabela mensal Via Verde</h3><small>Coincide com extrato ActivoBank</small></div>
+      ${table(['Mês', 'Total', 'Portagens', 'Parques', 'Carreg.'], M.map((m, i) => [m, eur(V.m[i]), eur(V['t_Portagens'][i]), eur(pkM[i]), eur(V['t_Carregamento elétrico'][i])]), ['', 'n', 'n', 'n', 'n'])}
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Parques e nota de setembro</h3><small>Regularização sem duplicar</small></div>
+      ${table(['Parque', 'Vezes', 'Total'], V.parques.slice(0, 5).map((p) => [p.parque, String(p.n), eur(p.total)]), ['w', 'n', 'n'])}
+      <p class="note" style="margin-top:10px"><b>Pagamento falhado em setembro:</b> a 7/09 o cartão foi inibido; a Via Verde acumulou ${sp.linhasRegularizadas} passagens (${eur(sp.valorLinhas)}) e debitou uma única vez a 14/09 (${eur(sp.debitoBanco)} com parque). Setembro fica em ${eur(sp.total)}.${pd && pd.n ? ` Dezembro por debitar: ${eur(pd.total)} (${pd.n} linha).`: ''}</p>
+    </div>`;
+  }
+
+  return `
+  <div class="sec-head full"><h2>Contas e Serviços</h2><span class="sub-lbl">Detalhe operacional por origem</span></div>
+  <div class="seg-ctrl wide-seg full" id="acct-toggle" role="tablist" aria-label="Escolher conta ou serviço">
+    <button type="button" data-acct="revolut" class="${acct === 'revolut' ? 'on' : ''}" role="tab" aria-selected="${acct === 'revolut'}">Revolut</button>
+    <button type="button" data-acct="coverflex" class="${acct === 'coverflex' ? 'on' : ''}" role="tab" aria-selected="${acct === 'coverflex'}">Coverflex</button>
+    <button type="button" data-acct="continente" class="${acct === 'continente' ? 'on' : ''}" role="tab" aria-selected="${acct === 'continente'}">Continente</button>
+    <button type="button" data-acct="viaverde" class="${acct === 'viaverde' ? 'on' : ''}" role="tab" aria-selected="${acct === 'viaverde'}">Via Verde</button>
+  </div>
+  ${body}
+  `;
+}
+
+// ---------- Renderização: Separador 5 — ONDE POUPAR ----------
+function buildPouparHtml(D) {
+  const V = D.save, M = D.months, n = M.length;
+  // Tendências dos últimos 3 meses (Set-Nov) vs primeiros meses (Jan-Ago)
+  const trends = D.heatRows.map((name, i) => {
+    const vals = D.heatVals[i];
+    const last3 = sum(vals.slice(-3)) / 3;
+    const prev = sum(vals.slice(0, Math.max(1, n - 3))) / Math.max(1, n - 3);
+    return { name, last3: r2(last3), prev: r2(prev), diff: r2(last3 - prev) };
+  }).sort((a, b) => b.diff - a.diff);
+
+  const weTot = D.wdSpend[5] + D.wdSpend[6], cardTot = sum(D.wdSpend), wePct = weTot / (cardTot || 1) * 100;
+
+  return `
+  <div class="sec-head full"><h2>Onde Poupar</h2><span class="sub-lbl">Tendências, hábitos e margem concreta de corte</span></div>
+  ${V ? `<div class="metrics full">
+    <div class="m"><span>Potencial anual estimado</span><b>${eur(V.total)}</b><i>soma de hipóteses realistas</i></div>
+    <div class="m"><span>Fácil (cortes diretos)</span><b>${eur(V.easy)}</b><i>${V.items.filter((i) => i.kind === 'fácil').length} subscrições ou alugueres</i></div>
+    <div class="m"><span>Hábitos (teto mensal)</span><b>${eur(V.habit)}</b><i>${V.items.filter((i) => i.kind === 'hábitos').length} ajustes de ritmo</i></div>
+    <div class="m"><span>Por mês, se avançar tudo</span><b>${eur(V.total / 12)}</b><i>família de 4, jan–nov 2026</i></div>
+  </div>` : ''}
+
+  <div class="card">
+    <div class="card-head"><h3>Tendências dos últimos 3 meses</h3><small>Média ${esc(M[n - 3])}–${esc(M[n - 1])} vs ${esc(M[0])}–${esc(M[n - 4])}</small></div>
+    <div class="drv-list">
+      ${trends.slice(0, 6).map((t) => `<div class="drv-item">
+        <div class="drv-info"><div class="drv-title">${esc(t.name)}</div><div class="drv-sub">${eur(t.last3)}/mês (antes ${eur(t.prev)}/mês)</div></div>
+        <div class="drv-val">${deltaBadge(t.last3, t.prev, { round: true })}</div>
+      </div>`).join('')}
+    </div>
+  </div>
+
+  ${V ? `<div class="card">
+    <div class="card-head"><h3>Oportunidades de poupança</h3><small>Ordenadas por impacto anual</small></div>
+    ${hbars(V.items.map((i) => [i.name, i.yearSave]), V.total)}
+    <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+      ${V.items.map((i) => `<div class="drv-item"><div class="drv-info"><div class="drv-title">${i.rank}. ${esc(i.name)} <span class="tag">${esc(i.kind)}</span></div><div class="drv-sub">${esc(i.tip)} ${esc(i.assum)}</div></div><div class="drv-val"><strong>${eur0(i.yearSave)}/ano</strong></div></div>`).join('')}
+    </div>
+  </div>` : ''}
+
+  <div class="card">
+    <div class="card-head"><h3>Hábitos: dia da semana</h3><small>Fim de semana = ${pct(wePct)} do gasto com cartão (${eur(weTot)})</small></div>
+    ${columns(D.weekdays, D.wdSpend, [5, 6], { aria: 'Gasto com cartão por dia da semana', id: 'wd', name: 'Cartão' })}
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Ritmo ao longo do mês</h3><small>Total vs só cartão por semana</small></div>
+    ${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}
+  </div>
+
+  <details class="acc full">
+    <summary>Regras de contagem e notas técnicas</summary>
+    <div class="acc-body">
+      <div><h4>Destaques do relatório</h4><ul class="ins">${D.insights.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+      <div><h4>Regras e cobertura dos dados</h4><ul class="ins">${D.notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+      ${V && V.notes ? `<p class="note">${V.notes.map((t) => esc(t)).join(' ')}</p>` : ''}
+    </div>
+  </details>
+
+  <footer class="full">Dados cifrados no dispositivo. Esta app não envia nada para fora. A sessão dura 30 dias; «Sair» apaga-a. ${APP_VER}</footer>
+  `;
+}
+
+// ---------- Renderização Principal e Navegação ----------
+function render(D) {
+  CUR_D = D;
+  ST.monthIdx = D.months.length - 1;
+  ST.tab = 'mensal';
+  ST.cmpMode = 'prev1';
+  ST.acct = 'revolut';
+  ST.openCats.clear();
+  chartReg.clear();
+  CHW = Math.max(280, Math.min(innerWidth, 1360) - 2 * 14 - 32);
+
+  const navBtns = (mobile) => TABS.map(([id, shortLbl, fullLbl]) => `<button type="button" data-tab="${id}" class="${id === ST.tab ? 'on' : ''}" role="tab" aria-selected="${id === ST.tab}">${ICONS[id]}<span>${esc(mobile ? shortLbl : fullLbl)}</span></button>`).join('');
+
+  $('app').innerHTML = `
+    <header class="top">
+      <div class="safe-spacer" aria-hidden="true"></div>
+      <div class="bar-row">
+        <div class="brand">
+          <h1>Report Conta Revolut</h1>
+          <span class="period">${esc(D.period)} · atualizado ${esc(D.updated)}</span>
+        </div>
+        <div class="actions">
+          <button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button>
+          <button type="button" id="out">Sair</button>
+          <span class="ver-pill" id="app-ver" title="versão da app">${APP_VER}</span>
+        </div>
+      </div>
+      <nav class="top-nav" id="top-nav" role="tablist" aria-label="Separadores">${navBtns(false)}</nav>
+    </header>
+    <main id="main">
+      <section id="tab-mensal" class="tab-panel" data-tab="mensal" role="tabpanel">${buildMensalHtml(D)}</section>
+      <section id="tab-anual" class="tab-panel" data-tab="anual" role="tabpanel" hidden>${buildAnualHtml(D)}</section>
+      <section id="tab-fixos" class="tab-panel" data-tab="fixos" role="tabpanel" hidden>${buildFixosHtml(D)}</section>
+      <section id="tab-contas" class="tab-panel" data-tab="contas" role="tabpanel" hidden>${buildContasHtml(D)}</section>
+      <section id="tab-poupar" class="tab-panel" data-tab="poupar" role="tabpanel" hidden>${buildPouparHtml(D)}</section>
+    </main>
+    <nav class="bottom-nav" id="bottom-nav" role="tablist" aria-label="Separadores">${navBtns(true)}</nav>
+  `;
+
+  hideChartTip();
+  syncThemeButtons();
+  wireAppEvents();
+}
+
+function setTab(id) {
+  if (!CUR_D || !TABS.some((t) => t[0] === id)) return;
+  ST.tab = id;
+  hideChartTip();
+  document.querySelectorAll('.tab-panel').forEach((p) => { p.hidden = p.dataset.tab !== id; });
+  document.querySelectorAll('#top-nav button, #bottom-nav button').forEach((b) => {
+    const on = b.dataset.tab === id;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const main = $('main');
+  if (main) main.scrollTop = 0;
+  layoutPage();
+}
+
+function refreshMensal() {
+  const sec = $('tab-mensal');
+  if (!sec || !CUR_D) return;
+  sec.innerHTML = buildMensalHtml(CUR_D);
+  layoutPage();
+}
+
+function refreshContas() {
+  const sec = $('tab-contas');
+  if (!sec || !CUR_D) return;
+  sec.innerHTML = buildContasHtml(CUR_D);
+  layoutPage();
+}
+
+let appWired = false;
+function wireAppEvents() {
+  const app = $('app');
+  $('out').onclick = () => lockAgain();
+  if (appWired) return;
+  appWired = true;
+
+  app.addEventListener('click', (e) => {
+    const tabBtn = e.target.closest('button[data-tab]');
+    if (tabBtn) { setTab(tabBtn.dataset.tab); return; }
+
+    const cmpBtn = e.target.closest('#cmp-toggle button[data-cmp]');
+    if (cmpBtn) { ST.cmpMode = cmpBtn.dataset.cmp; refreshMensal(); return; }
+
+    if (e.target.closest('#m-prev')) { if (ST.monthIdx > 0) { ST.monthIdx--; refreshMensal(); } return; }
+    if (e.target.closest('#m-next')) { if (CUR_D && ST.monthIdx < CUR_D.months.length - 1) { ST.monthIdx++; refreshMensal(); } return; }
+
+    const catBtn = e.target.closest('.cat-item .cat-btn');
+    if (catBtn) {
+      const item = catBtn.closest('.cat-item');
+      const name = item.dataset.cat;
+      if (ST.openCats.has(name)) ST.openCats.delete(name); else ST.openCats.add(name);
+      refreshMensal();
+      return;
+    }
+
+    const acctBtn = e.target.closest('#acct-toggle button[data-acct]');
+    if (acctBtn) { ST.acct = acctBtn.dataset.acct; refreshContas(); return; }
+  });
+
+  app.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'month-sel') {
+      ST.monthIdx = Number(e.target.value);
+      refreshMensal();
+    }
+  });
+
+  let rz = 0;
+  const onResize = () => {
+    clearTimeout(rz);
+    rz = setTimeout(() => layoutPage(), 100);
+  };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+}
+
+// Layout responsivo (>= 960px grelha 2 colunas com auto-rows max-content + redesenho SVG)
+function layoutPage() {
+  const app = $('app'); if (!app || app.hidden) return;
+  hideChartTip();
+  const wide = innerWidth >= 960;
+  document.documentElement.classList.toggle('wide', wide);
+  const active = document.querySelector('.tab-panel:not([hidden])');
+  if (!active) return;
+
+  const redraw = () => active.querySelectorAll('.cw').forEach((el) => {
+    const w = Math.round(el.clientWidth), ent = chartReg.get(el.dataset.ci);
+    if (!w || !ent) return;
+    CHW = Math.max(240, w);
+    el.innerHTML = ent[0](...ent[1]);
+  });
+
+  [...active.children].forEach((c) => {
+    if (c.classList.contains('card') && !c.dataset.keepFull) c.classList.remove('auto-full');
+  });
+  redraw();
+
+  if (wide) {
+    const kids = [...active.children];
+    kids.forEach((c) => {
+      if (c.classList.contains('card') && !c.classList.contains('full')) {
+        const tw = c.querySelector('.tw');
+        if (tw && tw.scrollWidth > tw.clientWidth + 1) c.classList.add('full', 'auto-full');
+      }
+    });
+    let run = [];
+    const flush = () => {
+      if (run.length % 2 === 1) run[run.length - 1].classList.add('full', 'auto-full');
+      run = [];
+    };
+    kids.forEach((c) => {
+      if (c.classList.contains('card') && !c.classList.contains('full')) run.push(c);
+      else flush();
+    });
+    flush();
+    redraw();
+  } else {
+    [...active.children].forEach((c) => {
+      if (c.classList.contains('auto-full')) c.classList.remove('full', 'auto-full');
+    });
+  }
+}
+
+// ---------- Abertura / Fecho do Relatório ----------
 async function openReport(D) {
   const inp = $('pw');
   if (inp) { inp.blur(); inp.value = ''; }
   try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  await new Promise((r) => setTimeout(r, 80));
+  await new Promise((r) => setTimeout(r, 60));
   window.scrollTo(0, 0);
   render(D);
   const lock = $('lock');
@@ -89,14 +1008,6 @@ async function openReport(D) {
   window.scrollTo(0, 0);
   layoutPage();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutPage);
-  const deck = $('deck');
-  const first = deck && deck.querySelector(':scope > section');
-  if (deck) deck.scrollLeft = 0;
-  if (first) {
-    first.scrollTop = 0;
-    first.setAttribute('tabindex', '-1');
-    try { first.focus({ preventScroll: true }); } catch (e) {}
-  }
   syncThemeButtons();
 }
 
@@ -129,375 +1040,6 @@ function showLock() {
   syncThemeButtons();
 }
 
-// ---------- gráficos SVG ----------
-let CHW = 340;   // largura (px CSS) do gráfico em construção; layoutPage() volta a desenhá-los com a largura real
-const chartH = (W) => Math.round(Math.max(200, Math.min(300, W * 0.4)));
-function chartWrap(fn, args) { const i = chartReg.push([fn, args]) - 1; return `<div class="cw" data-ci="${i}">${fn(...args)}</div>`; }
-const chartReg = [];
-function stackedColumns(...a) { return chartWrap(_stackedColumns, a); }
-function columns(...a) { return chartWrap(_columns, a); }
-function pairColumns(...a) { return chartWrap(_pairColumns, a); }
-function _stackedColumns(labels, series, colors, opt = {}) {
-  const W = CHW, H = chartH(W), pl = 8, pr = 8, pt = 22, pb = 24;
-  const tot = labels.map((_, i) => sum(series.map((s) => s[i])));
-  const max = Math.max(...tot) * 1.05, bw = (W - pl - pr) / labels.length;
-  const names = opt.names || [], fmt = opt.format || eur, gid = opt.id || 'c';
-  let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
-  labels.forEach((l, i) => {
-    let y = H - pb; const x = pl + i * bw + bw * .15, w = bw * .7, g = gid + '-' + i;
-    series.forEach((s, k) => { const h = (s[i] / max) * (H - pt - pb); if (h > 0) { y -= h; o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${colors[k]}"/>`; } });
-    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="var(--ink)">${max >= 2000 ? (Math.round(tot[i] / 100) / 10) + 'k' : Math.round(tot[i]).toLocaleString('pt-PT')}</text>`;
-    o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="var(--mut)">${esc(l)}</text>`;
-    const rows = [];
-    if (opt.signed) {
-      const v = opt.signed[i], name = v > 0 ? (names[0] || 'Reforçou') : v < 0 ? (names[1] || 'Retirou') : 'Líquido';
-      rows.push(name + '::' + sgn(v));
-    } else {
-      series.forEach((s, k) => { if (s[i] > 0) rows.push((names[k] || 'Valor') + '::' + fmt(s[i])); });
-      if (series.filter((s) => s[i] > 0).length > 1) rows.push('Total::' + fmt(tot[i]));
-    }
-    o += `<rect class="c-hit" data-g="${g}" data-title="${esc(l)}" data-rows="${esc(rows.join('||'))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + rows.join(', ').replace(/::/g, ' '))}" x="${(pl + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
-  });
-  return o + '</svg>';
-}
-function _columns(labels, vals, hi, opt = {}) {
-  const W = CHW, H = chartH(W) - 20, pt = 22, pb = 24, bw = W / labels.length, max = Math.max(...vals) * 1.05, gid = (opt.id || 'd');
-  let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
-  labels.forEach((l, i) => {
-    const h = vals[i] / max * (H - pt - pb), x = i * bw + bw * .15, w = bw * .7, y = H - pb - h, g = gid + '-' + i;
-    o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${i === hi ? 'var(--g)' : 'var(--bar-alt)'}"/>`;
-    o += `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="9" text-anchor="middle" fill="var(--ink)">${Math.round(vals[i]).toLocaleString('pt-PT')}</text>`;
-    o += `<text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="var(--mut)">${esc(l.slice(0, 3))}</text>`;
-    o += `<rect class="c-hit" data-g="${g}" data-title="${esc(l)}" data-rows="${esc(opt.name || 'Cartão')}::${esc(eur(vals[i]))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + eur(vals[i]))}" x="${(i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
-  });
-  return o + '</svg>';
-}
-function _pairColumns(labels, series, colors, opt = {}) {
-  const W = CHW, H = chartH(W), pl = 8, pr = 8, pt = 22, pb = 24, k = series.length, names = opt.names || [], gid = opt.id || 'p';
-  const max = Math.max(...series.flat()) * 1.08, bw = (W - pl - pr) / labels.length, sw = bw * .8 / k;
-  let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(opt.aria || 'Gráfico')}">`;
-  labels.forEach((l, i) => {
-    const g = gid + '-' + i, x0 = pl + i * bw + bw * .1, rows = [];
-    series.forEach((s_, j) => {
-      const h = s_[i] / max * (H - pt - pb), x = x0 + j * sw, y = H - pb - h;
-      if (h > 0) o += `<rect class="c-seg" data-g="${g}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(sw - 1).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${colors[j]}"/>`;
-      rows.push((names[j] || 'Valor') + '::' + eur(s_[i]));
-    });
-    if (opt.net) rows.push('Diferença::' + sgn(opt.net[i]));
-    o += `<text x="${(x0 + bw * .4).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="var(--mut)">${esc(l)}</text>`;
-    o += `<rect class="c-hit" data-g="${g}" data-title="${esc(l)}" data-rows="${esc(rows.join('||'))}" tabindex="0" role="button" aria-label="${esc(l + ': ' + rows.join(', ').replace(/::/g, ' '))}" x="${(pl + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
-  });
-  return o + '</svg>';
-}
-function hbars(rows, total) {
-  const max = Math.max(...rows.map((r) => r[1]));
-  return rows.map((r) => `<div class="bar"><span>${esc(r[0])}</span><em>${eur(r[1])} · ${pct(r[1] / total * 100)}</em><div class="t"><div style="width:${(r[1] / max * 100).toFixed(1)}%"></div></div></div>`).join('');
-}
-function heat(rowL, colL, vals, max) {
-  let o = `<div class="tw"><div class="heat" style="grid-template-columns:110px repeat(${colL.length},1fr)"><div class="h"></div>` + colL.map((c) => `<div class="h">${esc(c)}</div>`).join('');
-  rowL.forEach((r, i) => {
-    o += `<div class="r">${esc(r)}</div>`;
-    vals[i].forEach((v) => { const a = Math.min(1, v / max); o += `<div style="background:rgba(var(--heat-rgb),${(0.08 + a * .82).toFixed(2)});color:${a > .55 ? 'var(--heat-hi)' : 'var(--ink)'}">${v || ''}</div>`; });
-  });
-  return o + '</div></div>';
-}
-function table(cols, rows, align) {
-  return `<div class="tw"><table><thead><tr>${cols.map((c, i) => `<th class="${align[i] === 'n' ? 'n' : ''}">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => (c && c.html !== undefined ? `<td class="${align[i] === 'n' ? 'n' : ''}">${c.html}</td>` : `<td class="${(align[i] === 'n' ? 'n ' : '') + (align[i] === 'w' ? 'w' : '')}">${esc(c)}</td>`)).join('')}</tr>`).join('')}</tbody></table></div>`;
-}
-
-function render(D) {
-  chartReg.length = 0; CHW = Math.max(280, Math.min(innerWidth, 1360) - 2 * 14 - 26);
-  const M = D.months, n = M.length;
-  const spend = M.map((_, i) => D.spendEx[i] + D.credit[i]);
-  const hasOther = !!(D.totalOther > 0 || D.totalCoverflex > 0), hasCf = !!(D.totalCoverflex > 0), hasVv = !!(D.totalViaVerde > 0), hasNos = !!(D.totalNos > 0), hasSb = !!(D.totalSubsAb > 0);
-  const totAll = sum(spend), credTot = sum(D.credit), credM = M[D.credit.findIndex((v) => v > 0)] || '', savNet = D.savDep.map((d, i) => r2(d - D.savWd[i])), totSav = r2(sum(savNet)), pos = savNet.filter((v) => v > 0).length;
-  const posNames = M.filter((_, i) => savNet[i] > 0).join(', ');
-  const S = [
-    ['resumo', 'Resumo'], ['meses', 'Mês a mês'], ['categorias', 'Categorias'], ['comerciantes', 'Comerciantes'], ...(D.continente ? [['continente', 'Continente']] : []), ...(D.coverflex ? [['coverflex', 'Coverflex']] : []), ...(D.viaverde ? [['viaverde', 'Via Verde']] : []),
-    ['quando', 'Quando'], ['recorrentes', 'Recorrentes'], ...(D.subs ? [['subscricoes', 'Subscrições']] : []), ...(D.nos ? [['nos', 'NOS']] : []), ...(D.save ? [['poupar', 'Onde poupar']] : []), ['poupanca', 'Poupança'], ['notas', 'Notas']];
-  let h = `<header class="top"><div class="safe-spacer" aria-hidden="true"></div><div class="row"><div><h1>Report Conta Revolut</h1><small>${esc(D.period)} · atualizado ${esc(D.updated)}</small></div><div class="actions"><button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button><button type="button" id="out">Sair</button><span class="ver" title="versão da app">${APP_VER}</span></div></div><nav id="nav">${S.map((s, i) => `<a href="#${s[0]}"${i ? '' : ' class="on"'}>${s[1]}</a>`).join('')}</nav><div class="dots" id="dots" role="tablist" aria-label="Páginas do relatório">${S.map((s, i) => `<button type="button" class="dot${i ? '' : ' on'}" data-sec="${s[0]}" role="tab" aria-selected="${i ? 'false' : 'true'}" aria-label="${esc(s[1])}"></button>`).join('')}</div></header><div id="deck">`;
-  h += `<section id="resumo"><h2>O essencial</h2><div class="metrics">
-   <div class="m"><b>${eur(totAll)}</b><span>Gasto total</span><i>inclui o crédito auto de junho</i></div>
-   <div class="m"><b>${eur(D.totalEx)}</b><span>Sem a liquidação do crédito</span><i>${hasOther ? 'Revolut ' + eur(D.totalRev) + (hasCf ? ' + Coverflex ' + eur(D.totalCoverflex) : '') + ' + Outro ' + eur(D.totalOther) + (hasVv ? ' + Via Verde ' + eur(D.totalViaVerde) : '') + (hasNos ? ' + NOS ' + eur(D.totalNos) : '') + (hasSb ? ' + Subs ActivoBank ' + eur(D.totalSubsAb) : '') : (eur(credTot) + (credM ? ' em ' + credM.toLowerCase() : ''))}</i></div>
-   <div class="m"><b>${eur(D.totalEx / n)}</b><span>Média por mês</span><i>sem o crédito, ${n} meses</i></div>
-   <div class="m"><b>${sgn(totSav)}</b><span>Poupança: líquido</span><i>reforçada em ${pos} de ${n} meses</i></div></div>
-   <div class="card"><ul class="ins">${D.insights.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></section>`;
-  const monthChart = hasOther
-    ? stackedColumns(M, [D.spendRev, ...(hasCf ? [D.spendCoverflex] : []), D.spendOther, ...(hasVv ? [D.spendViaVerde] : []), ...(hasNos ? [D.spendNos] : []), ...(hasSb ? [D.spendSubsAb] : []), D.credit], ['var(--g)', ...(hasCf ? ['var(--cf)'] : []), 'var(--bar-alt)', ...(hasVv ? ['var(--vv)'] : []), ...(hasNos ? ['var(--nos)'] : []), ...(hasSb ? ['var(--sb)'] : []), 'var(--credit)'], { names: ['Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', ...(hasVv ? ['Via Verde'] : []), ...(hasNos ? ['NOS'] : []), ...(hasSb ? ['Subs ActivoBank'] : []), 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })
-      + `<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span>${hasCf ? '<span><i style="background:var(--cf)"></i>Coverflex</span>' : ''}<span><i style="background:var(--bar-alt)"></i>Outro</span>${hasVv ? '<span><i style="background:var(--vv)"></i>Via Verde</span>' : ''}${hasNos ? '<span><i style="background:var(--nos)"></i>NOS</span>' : ''}${hasSb ? '<span><i style="background:var(--sb)"></i>Subs ActivoBank</span>' : ''}<span><i style="background:var(--credit)"></i>Crédito auto</span></div>`
-    : stackedColumns(M, [D.spendEx, D.credit], ['var(--g)', 'var(--credit)'], { names: ['Gasto do mês', 'Crédito auto'], aria: 'Gasto por mês', id: 'meses' })
-      + `<div class="legend"><span><i style="background:var(--g)"></i>Gasto do mês</span><span><i style="background:var(--credit)"></i>Crédito auto</span></div>`;
-  const monthTable = hasOther
-    ? table(['Mês', 'Total', 'Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', ...(hasVv ? ['Via Verde'] : []), ...(hasNos ? ['NOS'] : []), ...(hasSb ? ['Subs ActivoBank'] : []), 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), eur(D.spendRev[i]), ...(hasCf ? [eur(D.spendCoverflex[i])] : []), eur(D.spendOther[i]), ...(hasVv ? [eur(D.spendViaVerde[i])] : []), ...(hasNos ? [eur(D.spendNos[i])] : []), ...(hasSb ? [eur(D.spendSubsAb[i])] : []), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', ...(hasCf ? ['n'] : []), 'n', ...(hasVv ? ['n'] : []), ...(hasNos ? ['n'] : []), ...(hasSb ? ['n'] : []), 'n', 'n', 'n'])
-    : table(['Mês', 'Gasto', 'Pag.', 'Recebido', 'Carreg.'], M.map((m, i) => [m, eur(spend[i]), String(D.nPay[i]), eur(D.fromPeople[i]), eur(D.selfTopup[i])]), ['', 'n', 'n', 'n', 'n']);
-  h += `<section id="meses"><h2>Mês a mês</h2><div class="card">${monthChart}</div>
-   <div class="card">${monthTable}</div>
-   <p class="note">${esc(D.creditNote)} “Recebido” = transferências de outras pessoas; “Carreg.” = carregamentos próprios.${hasCf ? ' «Coverflex» = cartão refeição Coverflex; «Outro» = outro cartão (pessoal ou outro cartão de refeição).' + (hasVv ? ' «Via Verde» = portagens, parques e carregamento elétrico debitados no ActivoBank (mês do débito). Total = Revolut + Coverflex + Outro + Via Verde' + (hasNos ? ' + NOS' : '') + (hasSb ? ' + Subs ActivoBank' : '') + '.' + (hasNos ? ' «NOS» = fatura de internet e telemóvel, debitada no ActivoBank.' : '') + (hasSb ? ' «Subs ActivoBank» = subscrições pagas no ActivoBank, mês do débito.' : '') : ' Total = Revolut + Coverflex + Outro.') : hasOther ? ' «Outro» = cartão refeição ou cartão pessoal.' : ''}</p></section>`;
-  h += `<section id="categorias"><h2>Para onde vai o dinheiro</h2><div class="card">${hbars(D.cats, D.totalEx)}</div>
-   <div class="card">${table(['Categoria', 'Total', 'Pag.', '%'], D.cats.map((c) => [c[0], eur(c[1]), String(c[2]), pct(c[1] / D.totalEx * 100)]), ['w', 'n', 'n', 'n'])}</div>
-   <p class="note">Percentagens sobre ${eur(D.totalEx)}, sem a liquidação do crédito. Euros por mês:</p><div class="card">${heat(D.heatRows, M, D.heatVals, Math.max(...D.heatVals.flat()))}</div></section>`;
-  h += `<section id="comerciantes"><h2>Comerciantes e maiores pagamentos</h2><div class="card">${table(['Comerciante', 'Total', 'Nº', 'Média'], D.merchants.map((m) => [m[0], eur(m[1]), String(m[2]), eur(m[1] / m[2])]), ['w', 'n', 'n', 'n'])}</div>
-   <div class="card">${table(['Data', 'Pagamento', 'Valor'], D.biggest.map((b) => [b[0], b[1] + ' · ' + b[2], eur(b[3])]), ['', 'w', 'n'])}</div></section>`;
-  if (D.continente) {
-    const C = D.continente, rt = r2(sum(C.revSpend)), rn = sum(C.revN), inN = sum(C.invN), inA = r2(sum(C.invAmt)), noN = sum(C.noInvN), noA = r2(sum(C.noInvAmt));
-    const unN = sum(C.unN), unA = r2(sum(C.unAmt)), cT = r2(sum(C.catsTot.map((c) => c[1])));
-    const cf = C.cfAmt || M.map(() => 0), cfN = C.cfN || M.map(() => 0), cfA = r2(sum(cf)), cfC = sum(cfN), hasC = cfC > 0;
-    const totM = C.revSpend.map((v, i) => r2(v + cf[i] + (C.unAmt[i] || 0)));
-    const hiC = totM.indexOf(Math.max(...totM));
-    const grand = r2(rt + cfA + unA);
-    h += `<section id="continente"><h2>Continente</h2><div class="metrics">
-   <div class="m"><b>${eur(grand)}</b><span>Total (${hasC ? 'Revolut + Coverflex + Outro' : 'Revolut + Outro'})</span><i>Revolut ${eur(rt)}${hasC ? ' + Coverflex ' + eur(cfA) : ''} + Outro ${eur(unA)}</i></div>
-   <div class="m"><b>${eur(rt)}</b><span>Revolut</span><i>${rn} compras, média ${eur(rt / rn)}</i></div>
-   ${hasC ? `<div class="m"><b>${eur(cfA)}</b><span>Coverflex</span><i>${cfC} pagamentos (cartão refeição)</i></div>` : ''}
-   <div class="m"><b>${eur(unA)}</b><span>Outro</span><i>${unN} compras (outro cartão)</i></div>
-   <div class="m"><b>${eur(totM[hiC])}</b><span>Mês mais caro</span><i>${esc(M[hiC])}, ${C.revN[hiC] + cfN[hiC] + C.unN[hiC]} compras</i></div></div>
-   <div class="card">${stackedColumns(M, [C.revSpend, ...(hasC ? [cf] : []), C.unAmt], ['var(--g)', ...(hasC ? ['var(--cf)'] : []), 'var(--bar-alt)'], { names: ['Revolut', ...(hasC ? ['Coverflex'] : []), 'Outro'], aria: 'Gasto no Continente por mês', id: 'cnt' })}<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span>${hasC ? '<span><i style="background:var(--cf)"></i>Coverflex</span>' : ''}<span><i style="background:var(--bar-alt)"></i>Outro</span></div></div>
-   <div class="card">${table(['Mês', 'Revolut', ...(hasC ? ['Coverflex'] : []), 'Outro', 'Total', 'Nº'], M.map((m, i) => [m, eur(C.revSpend[i]), ...(hasC ? [eur(cf[i])] : []), eur(C.unAmt[i]), eur(totM[i]), String(C.revN[i] + cfN[i] + C.unN[i])]), ['', 'n', ...(hasC ? ['n'] : []), 'n', 'n', 'n'])}</div>
-   <p class="note">O que se compra, pelas ${inN + C.otherN + cfC + unN} faturas com detalhe (${eur(cT)}; inclui lojas do Cartão Continente como Zippy, Note!, Zu e Wells). ${noN} pagamentos Revolut (${eur(noA)}) não têm fatura no email, por isso ficam de fora destas categorias.</p>
-   <div class="card">${hbars(C.catsTot, cT)}</div>
-   <p class="note">Quando a fatura e o pagamento Revolut são o mesmo (mesmo valor, mesma data), conta um só registo: o do extrato. A fatura só acrescenta as categorias.</p>
-   ${hasC ? `<h3>Coverflex</h3><div class="card"><div class="metrics"><div class="m"><b>${cfC}</b><span>Pagamentos</span><i>com fatura Continente</i></div><div class="m"><b>${eur(cfA)}</b><span>Valor</span><i>conta uma só vez</i></div></div>
-   <p class="note">São faturas Continente pagas com o cartão refeição Coverflex (mesmo valor, mesmo dia, terminal Visa). Contam como «Coverflex», não como «Outro», e não se somam outra vez. Os detalhes do cartão estão na secção Coverflex.</p></div>` : ''}
-   <h3>Outro</h3>
-   <div class="card"><div class="metrics"><div class="m"><b>${unN}</b><span>Compras</span><i>outro cartão (pessoal ou outra refeição)</i></div><div class="m"><b>${eur(unA)}</b><span>Valor</span><i>entra nos gastos globais</i></div></div>
-   <p class="note">«Outro» é uma compra Continente paga com outro cartão (pessoal ou outro cartão de refeição), que não aparece na Revolut${hasC ? ' nem no Coverflex' : ''}. A conta Revolut é conjunta, por isso estas compras entram nos totais de gasto, categorias, comerciantes e no calendário. A poupança e o saldo Revolut não mudam${C.zeroN ? '. Há ainda ' + C.zeroN + ' faturas de 0,00 € (pagas com pontos), que não contam' : ''}.</p></div></section>`;
-  }
-  if (D.coverflex) {
-    const F = D.coverflex, net = M.map((_, i) => r2(F.inM[i] - F.outM[i]));
-    const fN = F.outCount, topM = F.merchants.slice(0, 8), cMax = F.cats.length ? F.cats[0][1] : 1;
-    h += `<section id="coverflex"><h2>Coverflex (cartão refeição)</h2><div class="metrics">
-   <div class="m"><b>${eur(F.inTotal)}</b><span>Entrou</span><i>${F.inCount} carregamentos (subsídio de refeição)</i></div>
-   <div class="m"><b>${eur(F.outTotal)}</b><span>Saiu</span><i>${F.outCount} pagamentos, média ${eur(F.outTotal / F.outCount)}</i></div>
-   <div class="m"><b>${eur(F.balance)}</b><span>Saldo atual</span><i>o que o Coverflex mostra</i></div>
-   <div class="m"><b>${eur(F.matTotal)}</b><span>Já nas faturas Continente</span><i>${F.matCount} pagamentos, contam uma só vez</i></div></div>
-   <p class="note">Os carregamentos são dinheiro do subsídio de refeição a entrar: não são gasto. Só as despesas entram nos totais, com a etiqueta «Coverflex».</p>
-   <div class="card">${pairColumns(M, [F.inM, F.outM], ['var(--g)', 'var(--cf)'], { names: ['Entrou', 'Saiu'], net, aria: 'Coverflex: entrou e saiu por mês', id: 'cfm' })}<div class="legend"><span><i style="background:var(--g)"></i>Entrou (carregamentos)</span><span><i style="background:var(--cf)"></i>Saiu (despesas)</span></div></div>
-   <div class="card">${table(['Mês', 'Entrou', 'Saiu', 'Diferença', 'Saldo no fim', 'Pag.'], M.map((m, i) => [m, eur(F.inM[i]), eur(F.outM[i]), sgn(net[i]), eur(F.balEnd[i]), String(F.outN[i])]), ['', 'n', 'n', 'n', 'n', 'n'])}</div>
-   <p class="note">Total jan–nov: entrou ${eur(F.inTotal)}, saiu ${eur(F.outTotal)}, diferença ${sgn(r2(F.inTotal - F.outTotal))}. O saldo de cada mês é uma estimativa (o Coverflex não dá o saldo por movimento): parte do saldo atual de ${eur(F.balance)} e desfaz os movimentos.</p>
-   ${(() => {
-     const dec = F.dec; if (!dec || !(dec.inAmt || dec.outAmt || (dec.items && dec.items.length))) return '';
-     const title = dec.title || 'Mês em curso';
-     const rows = (dec.items || []).map((r) => {
-       const iso = r[0], name = r[1], amt = r[2], kind = r[3] || (amt && dec.inAmt ? '' : 'out');
-       const [y, m, d] = iso.split('-');
-       return [d + '/' + m, name + (kind === 'in' ? ' (carregamento)' : ''), kind === 'in' ? sgn(amt) : eur(amt)];
-     });
-     return `<h3>${esc(title)}</h3>
-   <p class="note">Ainda não há extrato Revolut deste mês, por isso estes movimentos Coverflex não entram nos totais jan–nov. O saldo atual já os inclui.</p>
-   <div class="card"><div class="metrics">
-   <div class="m"><b>${eur(dec.inAmt || 0)}</b><span>Entrou até hoje</span><i>${dec.inN || 0} carregamentos</i></div>
-   <div class="m"><b>${eur(dec.outAmt || 0)}</b><span>Saiu até hoje</span><i>${dec.outN || rows.length} pagamentos</i></div>
-   <div class="m"><b>${eur(F.balance)}</b><span>Saldo atual</span><i>o que o Coverflex mostra</i></div></div>
-   ${table(['Data', 'Movimento', 'Valor'], rows, ['', 'w', 'n'])}</div>`;
-   })()}
-   <h3>Onde foi o dinheiro</h3>
-   <div class="card">${hbars(F.cats, F.outTotal)}</div>
-   <div class="card">${table(['Categoria', 'Total', 'Pag.', '%'], F.cats.map((c) => [c[0], eur(c[1]), String(c[2]), pct(c[1] / F.outTotal * 100)]), ['w', 'n', 'n', 'n'])}</div>
-   <div class="card">${table(['Comerciante', 'Total', 'Pag.', 'Média'], topM.map((m) => [m[0], eur(m[1]), String(m[2]), eur(m[1] / m[2])]), ['w', 'n', 'n', 'n'])}</div>
-   <h3>Cruzamento com as faturas Continente</h3>
-   <div class="card">${stackedColumns(M, [F.matM, F.unM], ['var(--bar-alt)', 'var(--cf)'], { names: ['Com fatura Continente (conta uma vez)', 'Sem fatura (soma aos gastos)'], aria: 'Despesa Coverflex com e sem fatura Continente', id: 'cfx' })}<div class="legend"><span><i style="background:var(--bar-alt)"></i>Com fatura Continente</span><span><i style="background:var(--cf)"></i>Sem fatura</span></div></div>
-   <div class="card"><div class="metrics"><div class="m"><b>${eur(F.matTotal)}</b><span>Com fatura</span><i>${F.matCount} pagamentos já contados nas faturas</i></div><div class="m"><b>${eur(F.unTotal)}</b><span>Sem fatura</span><i>${F.unCount} pagamentos somados aos gastos</i></div></div></div>
-   <p class="note">Cada despesa Coverflex foi cruzada com as faturas Continente que não tinham pagamento Revolut: mesmo valor, no dia da fatura ou até 2 dias depois, e terminal Visa quando a fatura o mostra (${F.visaConfirmed} de ${F.matCount} confirmados). Quando coincidem, a fatura passa de «Outro» para «Coverflex» e não se soma outra vez.${F.partialStays.length ? ' Uma fatura foi paga em dois cartões: a parcela Coverflex mudou de etiqueta e os ' + eur(F.outroStays) + ' restantes ficam como «Outro».' : ''}</p>
-   <p class="note">${F.noInvoiceContinente.length} pagamentos «Continente» no Coverflex (${eur(r2(F.noInvoiceContinente.reduce((a, b) => a + b[1], 0)))}) não têm fatura no email e entram como gasto Coverflex em supermercado. ${F.flags.length ? 'Alertas: ' + F.flags.length + ' despesa(s) poderiam casar com uma fatura já emparelhada com a Revolut; não se mudou nada.' : 'Nenhuma despesa Coverflex podia casar com uma fatura já emparelhada com a Revolut, por isso nada ficou por decidir.'}</p></section>`;
-  }
-  if (D.viaverde) {
-    const V = D.viaverde, tp = V.porTipo, nm = V.m.length, pk = tp['Parques de estacionamento'] + tp['Estacionamento de rua'];
-    const pkM = M.map((_, i) => r2(V['t_Parques de estacionamento'][i] + V['t_Estacionamento de rua'][i]));
-    const top = V.lancos.slice(0, 6), dear = V.lancosCaros.slice(0, 6), mc = V.portagemMaisCara, pd = V.pendente, sp = V.setembro;
-    const opMax = V.operadores.length ? V.operadores[0].total : 1, hiM = V.m.indexOf(Math.max(...V.m));
-    h += `<section id="viaverde"><h2>Via Verde</h2><div class="metrics">
-   <div class="m"><b>${eur(V.total)}</b><span>Total jan–nov</span><i>${V.nLinhas} passagens, parques e carregamentos</i></div>
-   <div class="m"><b>${eur(V.mediaMensal)}</b><span>Média por mês</span><i>${nm} meses, mês do débito</i></div>
-   <div class="m"><b>${eur(tp['Portagens'])}</b><span>Portagens</span><i>${pct(tp['Portagens'] / V.total * 100)} do total</i></div>
-   <div class="m"><b>${eur(tp['Carregamento elétrico'])}</b><span>Carregamento elétrico</span><i>${pct(tp['Carregamento elétrico'] / V.total * 100)} do total (${V.debitosDiretos} débitos diretos)</i></div></div>
-   <p class="note">O dinheiro sai do ActivoBank, não da Revolut. As portagens e os parques pagam-se por cartão, semana a semana; o carregamento elétrico e o estacionamento de rua, por débito direto. O mês é o do débito no extrato ActivoBank (não o do uso) e os totais de cada mês coincidem com esse extrato. Conta como «Via Verde» nos totais e na categoria «Transportes e carro».</p>
-   <div class="card">${stackedColumns(M, [V['t_Portagens'], pkM, V['t_Carregamento elétrico']], ['var(--vv)', 'var(--bar-alt)', 'var(--g)'], { names: ['Portagens', 'Parques e estacionamento', 'Carregamento elétrico'], aria: 'Via Verde por mês e por tipo', id: 'vvm' })}<div class="legend"><span><i style="background:var(--vv)"></i>Portagens</span><span><i style="background:var(--bar-alt)"></i>Parques e estacionamento</span><span><i style="background:var(--g)"></i>Carregamento elétrico</span></div></div>
-   <div class="card">${table(['Mês', 'Total', 'Portagens', 'Parques', 'Carreg.', 'Linhas'], M.map((m, i) => [m, eur(V.m[i]), eur(V['t_Portagens'][i]), eur(pkM[i]), eur(V['t_Carregamento elétrico'][i]), String(V.n[i])]), ['', 'n', 'n', 'n', 'n', 'n'])}</div>
-   <p class="note">Janeiro (${eur(V.m[0])}) é todo de passagens e carregamento de dezembro de 2025, só debitados em janeiro. ${M[hiM]} foi o mês mais alto (${eur(V.m[hiM])}).</p>
-   <h3>Para onde vai o dinheiro</h3>
-   <div class="card">${hbars([['Portagens', tp['Portagens']], ['Carregamento elétrico', tp['Carregamento elétrico']], ['Parques e estacionamento', r2(pk)]], V.total)}</div>
-   <h3>Portagens mais frequentes</h3>
-   <div class="card">${table(['Lanço', 'Vezes', 'Total', 'Cada'], top.map((l) => [l.lanco, String(l.n), eur(l.total), eur(l.total / l.n)]), ['w', 'n', 'n', 'n'])}</div>
-   <h3>Portagens mais caras</h3>
-   <div class="card">${table(['Lanço', 'Total', 'Vezes', 'Cada'], dear.map((l) => [l.lanco, eur(l.total), String(l.n), eur(l.total / l.n)]), ['w', 'n', 'n', 'n'])}</div>
-   <p class="note">A passagem mais cara de uma só vez foi ${esc(mc.lanco)}, ${eur(mc.valor)}, a ${mc.data.slice(8)}/${mc.data.slice(5, 7)}. Um lanço é a ida e a volta juntas (por exemplo, «Cruz ↔ Maia» soma as duas direções).</p>
-   <h3>Parques</h3>
-   <div class="card">${table(['Parque', 'Vezes', 'Total', 'Cada'], V.parques.map((p) => [p.parque, String(p.n), eur(p.total), eur(p.total / p.n)]), ['w', 'n', 'n', 'n'])}</div>
-   <h3>Por operador</h3>
-   <div class="card">${V.operadores.map((o) => `<div class="bar"><span>${esc(o.operador)}</span><em>${eur(o.total)} · ${o.n} linhas</em><div class="t"><div style="width:${(o.total / opMax * 100).toFixed(1)}%"></div></div></div>`).join('')}</div>
-   <h3>Pagamento falhado em setembro</h3>
-   <p class="note">A 7 de setembro o cartão que paga as portagens foi inibido e a cobrança falhou. A Via Verde acumulou ${sp.linhasRegularizadas} passagens (${eur(sp.valorLinhas)}) e regularizou-as a 12 de setembro. No extrato ActivoBank há um único débito, a 14 de setembro, de ${eur(sp.debitoBanco)} (as ${sp.linhasRegularizadas} passagens mais ${eur(r2(sp.debitoBanco - sp.valorLinhas))} de um parque). Conta uma só vez; setembro fica em ${eur(sp.total)}.</p>
-   ${pd.n ? `<h3>Dezembro: por debitar</h3>
-   <p class="note">Ainda não há extrato ActivoBank de dezembro, por isso isto não entra nos totais jan–nov.</p>
-   <div class="card">${table(['Data', 'Parque', 'Valor'], pd.linhas.map((r) => [r.data.slice(8) + '/' + r.data.slice(5, 7), r.local, eur(r.valor)]), ['', 'w', 'n'])}</div>` : ''}
-   <p class="note">${V.coincidencias.length ? 'Não há comerciantes Via Verde na Revolut nem no Coverflex, por isso nada foi reetiquetado. Há ' + V.coincidencias.length + ' parques com o mesmo valor que um pagamento Revolut (' + V.coincidencias.map((c) => eur(c.valor)).join(' e ') + '), mas o dinheiro saiu de contas diferentes e conta-se nas duas.' : 'Não há movimentos Via Verde na Revolut nem no Coverflex: nada foi reetiquetado.'}</p></section>`;
-  }
-  h += `<section id="quando"><h2>Quando gasto</h2><div class="card">${columns(D.weekdays, D.wdSpend, 5, { aria: 'Gasto com cartão por dia da semana', id: 'wd' })}</div>
-   <div class="card">${table(['Dia', 'Cartão', 'Compras', 'Média'], D.weekdays.map((d, i) => [d, eur(D.wdSpend[i]), String(D.wdN[i]), eur(D.wdSpend[i] / D.wdN[i])]), ['', 'n', 'n', 'n'])}</div>
-   <p class="note">Pagamentos com cartão por dia da semana, por mês${hasCf ? ' (Revolut, Coverflex e Outro)' : hasOther ? ' (Revolut e Outro)' : ''}:</p><div class="card">${heat(D.weekdays.map((d) => d.slice(0, 3)), M, D.wdHeat, Math.max(...D.wdHeat.flat()))}</div>
-   <div class="card">${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}</div>
-   <p class="note">A primeira semana pesa mais (renda, mensalidades e contas). Os extratos não trazem hora, por isso não há análise por hora do dia.${hasVv ? ' A Via Verde só conta no «Total» por dia do mês (pelo dia do débito no ActivoBank); não entra nos dias da semana nem em «Só cartão».' : ''}</p></section>`;
-  h += `<section id="recorrentes"><h2>Pagamentos recorrentes</h2><div class="card">${table(['Pagamento', 'Valor típico', 'Meses', 'Total'], D.recurring, ['w', 'n', 'n', 'n'])}</div></section>`;
-  if (D.subs) {
-    const B = D.subs, L = B.lista, nm = M.length;
-    const mo3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'], per = (s) => (s.freq === 'anual' ? '/ano' : '/mês'), val = (s) => eur(s.precoAtual) + per(s), diaTxt = (s) => 'dia ' + s.dia;
-    const ativas = L.filter((s) => s.estado !== 'terminada'), fim = L.filter((s) => s.estado === 'terminada'), pend = B.pendentes;
-    const ordem = (a, b) => (a.pag === b.pag ? 0 : a.pag === 'Revolut' ? -1 : 1);
-    const sub2 = (t) => '<br><span style="color:var(--mut);font-size:11px">' + esc(t) + '</span>';
-    const who = (s, pag, via) => ({ html: esc(s.curto) + (s.estado === 'confirmar' || s.pendente ? ' *' : '') + sub2(pag + (via && s.viaApple ? ' · via Apple' : '')) });
-    const money = (s) => ({ html: eur(s.precoAtual) + sub2(s.freq === 'anual' ? 'por ano' : 'por mês') });
-    const rowA = (s) => [who(s, s.pag + ' · ' + diaTxt(s)), money(s), eur(s.total)];
-    const pendRows = pend.map((p) => [who(Object.assign({ pendente: true }, p), p.pag + ' · dia ' + p.dia + ' · em dezembro'), { html: eur(p.valor) + sub2('por mês') }, eur(0)]);
-    const anuaisAtivas = ativas.filter((s) => s.freq === 'anual');
-    h += `<section id="subscricoes"><h2>Subscrições</h2><div class="metrics">
-   <div class="m"><b>${eur(B.porMesEstimado)}</b><span>Por mês</span><i>${B.nAtivas} ativas (mensais ${eur(B.mensalAtivo)} + anuais repartidas ${eur(B.anualMensalizado)})</i></div>
-   <div class="m"><b>${eur(B.total)}</b><span>Já gasto jan–nov</span><i>${B.nPagamentos} pagamentos em ${nm} meses</i></div>
-   <div class="m"><b>${eur(B.totalRevolut)}</b><span>Pago na Revolut</span><i>já estava no total do relatório</i></div>
-   <div class="m"><b>${eur(B.totalActivo)}</b><span>Pago no ActivoBank</span><i>novo no total, etiqueta «Subs ActivoBank»</i></div></div>
-   <p class="note">Juntei o extrato Revolut, o extrato ActivoBank e os recibos de email (Apple e Google Play). Cada pagamento conta uma só vez: o dinheiro vem do extrato e o recibo só diz que serviço é e quando renova. A NOS (internet e telemóvel) tem secção própria, logo a seguir. Ao mês: ${eur(B.porMesRevolut)} saem da Revolut e ${eur(B.porMesActivo)} do ActivoBank.</p>
-   <div class="card">${stackedColumns(M, [B.mRevolut, B.mActivo], ['var(--g)', 'var(--sb)'], { names: ['Revolut', 'ActivoBank'], aria: 'Subscrições por mês', id: 'sbm' })}<div class="legend"><span><i style="background:var(--g)"></i>Revolut</span><span><i style="background:var(--sb)"></i>ActivoBank</span></div></div>
-   <h3>Ativas</h3>
-   <div class="card sm">${table(['Subscrição', 'Valor', 'Gasto'], [...ativas.slice().sort(ordem).map(rowA), ...pendRows], ['w', 'n', 'n'])}</div>
-   <p class="note">Em cada linha: quem paga e o dia do mês em que o serviço cobra ou renova (nas anuais, dia/mês); no ActivoBank o débito aparece 2 a 5 dias depois (Apple e Google). «Gasto» = jan–nov, com o mês do débito no extrato. ${esc(B.notaAtivas || '')}</p>
-   <h3>Terminadas</h3>
-   <div class="card sm">${table(['Subscrição', 'Valor', 'Gasto'], fim.slice().sort(ordem).map((s) => [who(s, s.pag + ' · ' + mo3[Number(s.primeiroMes.slice(5)) - 1] + '–' + mo3[Number(s.ultimoMes.slice(5)) - 1], true), money(s), eur(s.total)]), ['w', 'n', 'n'])}</div>
-   <p class="note">${fim.map((s) => s.nome + ': ' + s.nota).join(' ')}</p>
-   <h3>Quando sai, mês a mês</h3>
-   <div class="card">${heat(L.map((s) => s.heat), M, L.map((s) => s.m), Math.max(...L.flatMap((s) => s.m)))}</div>
-   <p class="note">Anuais a renovar: ${anuaisAtivas.map((s) => s.nome + ' ' + eur(s.precoAtual) + ' (' + s.renova + ')').join(', ')}. Um recibo de email pode aparecer num dia e o débito noutro; no ActivoBank o débito vem 2 a 5 dias depois.</p>
-   <p class="note">${esc(B.aviso || '')}</p></section>`;
-  }
-  if (D.nos) {
-    const N = D.nos, nm = M.length, hiN = N.m.indexOf(Math.max(...N.m)), loN = N.m.indexOf(Math.min(...N.m)), pd = N.porDebitar[0], mo = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-    h += `<section id="nos"><h2>NOS: internet e telemóvel</h2><div class="metrics">
-   <div class="m"><b>${eur(N.total)}</b><span>Total jan–nov</span><i>${nm} débitos, mês do débito</i></div>
-   <div class="m"><b>${eur(N.mediaMensal)}</b><span>Média por mês</span><i>mediana ${eur(N.mediana)}</i></div>
-   <div class="m"><b>Dia ${N.diaDebito}</b><span>Quando sai</span><i>débito direto no ActivoBank</i></div>
-   <div class="m"><b>${eur(N.m[nm - 1])}</b><span>Último débito</span><i>${esc(M[nm - 1])}, fatura de ${esc(N.fatura[nm - 1])}</i></div></div>
-   <p class="note">A fatura chega por email por volta do dia ${N.diaEmailMin} a ${N.diaEmailMax} e é debitada a ${N.diaDebito} do mês seguinte, por isso o débito de janeiro é a fatura de dezembro. O dinheiro sai do ActivoBank e a NOS não aparece na Revolut nem no Coverflex, por isso entra no total com a etiqueta «NOS» (categoria «Subscrições e telecom»). Cada fatura bate ao cêntimo com o débito do extrato. Se o dia 12 cai ao fim de semana, o banco debita no dia útil seguinte.</p>
-   <div class="card">${columns(M, N.m, hiN, { aria: 'NOS por mês', id: 'nosm', name: 'NOS' })}</div>
-   <div class="card">${table(['Mês do débito', 'Fatura de', 'Dia', 'Valor'], M.map((m, i) => [m, N.fatura[i], String(N.dia[i]), eur(N.m[i])]), ['', '', 'n', 'n'])}</div>
-   <p class="note">O mais alto foi ${mo[hiN]} (${eur(N.m[hiN])}) e o mais baixo ${mo[loN]} (${eur(N.m[loN])}); de janeiro a novembro a fatura subiu ${eur(N.variacao)}. A fatura de ${esc(pd.mesFatura)} (${eur(pd.valor)}) só é debitada a ${Number(pd.debito.slice(8))} de ${mo[Number(pd.debito.slice(5, 7)) - 1]}, por isso está fora de jan–nov. ${esc(N.nota || '')}</p></section>`;
-  }
-  if (D.save) {
-    const V = D.save, easyN = V.items.filter((i) => i.kind === 'fácil').length, habN = V.items.filter((i) => i.kind === 'hábitos').length;
-    h += `<section id="poupar"><h2>Onde poupar</h2><div class="metrics">
-   <div class="m"><b>${eur(V.total)}</b><span>Potencial anual estimado</span><i>não é uma garantia, é uma soma de hipóteses</i></div>
-   <div class="m"><b>${eur(V.easy)}</b><span>Fácil</span><i>${easyN} cortes de subscrição ou aluguer</i></div>
-   <div class="m"><b>${eur(V.habit)}</b><span>Hábitos</span><i>${habN} mudanças de ritmo (teto mensal)</i></div>
-   <div class="m"><b>${eur(V.total / 12)}</b><span>Por mês, se tudo avançasse</span><i>família de 4, jan–nov 2026</i></div></div>
-   <p class="note">Família de 4 (2 adultos e 2 crianças, 4 e 8 anos). Não proponho cortes na comida essencial, limpeza, escola, saúde, roupa e atividades das crianças, nem nos animais ou na casa. Ordenado pelo impacto anual estimado.</p>
-   <div class="card">${hbars(V.items.map((i) => [i.name, i.yearSave]), V.total)}</div>
-   <div class="card">${table(['#', 'Oportunidade', 'Jan–nov', 'Média/mês', 'Poupança/ano est.', 'Tipo'], V.items.map((i) => [String(i.rank), i.name, eur(i.janNov), eur(i.avg), eur(i.yearSave), i.kind]), ['n', 'w', 'n', 'n', 'n', ''])}</div>
-   ${V.items.map((i) => `<div class="card"><p class="note"><b>${i.rank}. ${esc(i.name)}</b> · ${esc(i.kind)}<br>${esc(i.tip)} ${esc(i.assum)}</p></div>`).join('')}
-   <p class="note">${V.notes.map((t) => esc(t)).join(' ')}</p></section>`;
-  }
-  h += `<section id="poupanca"><h2>Poupança</h2><div class="card">${stackedColumns(M, [savNet.map((v) => Math.max(v, 0)), savNet.map((v) => Math.max(-v, 0))], ['var(--g)', 'var(--warn)'], { names: ['Reforçou', 'Retirou mais do que depositou'], signed: savNet, aria: 'Poupança líquida por mês', id: 'poup' })}<div class="legend"><span><i style="background:var(--g)"></i>Reforçou</span><span><i style="background:var(--warn)"></i>Retirou mais do que depositou</span></div></div>
-   <div class="card">${table(['Mês', 'Reforçou?', 'Líquido', 'Depósitos', 'Levant.', 'Saldo'], M.map((m, i) => [m, { html: savNet[i] > 0 ? '<span class="yes">Sim</span>' : '<span class="no">Não</span>' }, sgn(savNet[i]), eur(D.savDep[i]), eur(D.savWd[i]), eur(D.savBal[i])]), ['', '', 'n', 'n', 'n', 'n'])}</div>
-   <p class="note"><b>Resultado:</b> líquido de ${sgn(totSav)} em ${n} meses, com reforço em ${pos} (${esc(posNames)}).</p><p class="note">${esc(D.savNote)}</p></section>`;
-  h += `<section id="notas"><h2>Notas sobre os dados</h2><div class="card"><ul class="ins">${D.notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div><footer>Dados cifrados no dispositivo. Esta app não envia nada para fora. A sessão neste aparelho dura 30 dias; «Sair» apaga-a. ${APP_VER}</footer></section></div>`;
-  hideChartTip();
-  const app = $('app'); app.innerHTML = h;
-  syncThemeButtons();
-  wirePages(S);
-}
-
-// Largura fluida: com ecrã largo (>= 960 px) os cartões vão a duas colunas; tabelas largas e cartões sozinhos ocupam a linha toda.
-// Os gráficos SVG são desenhados com a largura real do seu cartão (chartReg guarda os argumentos).
-function layoutPage() {
-  const app = $('app'); if (!app || app.hidden || !$('deck')) return;
-  hideChartTip();
-  const wide = innerWidth >= 960;
-  document.documentElement.classList.toggle('wide', wide);
-  const secs = [...document.querySelectorAll('#deck > section')];
-  const redraw = () => document.querySelectorAll('#deck .cw').forEach((el) => {
-    const w = Math.round(el.clientWidth), ent = chartReg[+el.dataset.ci]; if (!w || !ent) return;
-    CHW = Math.max(260, w); el.innerHTML = ent[0](...ent[1]);
-  });
-  secs.forEach((sec) => [...sec.children].forEach((c) => c.classList.remove('full')));
-  redraw();
-  if (wide) {
-    secs.forEach((sec) => {
-      const kids = [...sec.children];
-      kids.forEach((c) => { if (c.classList.contains('card')) { const tw = c.querySelector('.tw'); if (tw && tw.scrollWidth > tw.clientWidth + 1) c.classList.add('full'); } });
-      let run = []; const flush = () => { if (run.length % 2) run[run.length - 1].classList.add('full'); run = []; };
-      kids.forEach((c) => { if (c.classList.contains('card') && !c.classList.contains('full')) run.push(c); else flush(); });
-      flush();
-    });
-    redraw();
-  }
-}
-
-function wirePages(S) {
-  const deck = $('deck');
-  const nav = $('nav');
-  const secs = [...deck.querySelectorAll(':scope > section')];
-  const links = [...document.querySelectorAll('#nav a')];
-  const dots = [...document.querySelectorAll('#dots .dot')];
-  let current = -1, raf = 0, tapLock = null, tapTimer = 0;
-  const revealNav = (link) => {
-    if (!nav || !link) return;
-    const nr = nav.getBoundingClientRect(), lr = link.getBoundingClientRect();
-    const center = lr.left - nr.left + nav.scrollLeft + lr.width / 2;
-    const max = Math.max(0, nav.scrollWidth - nav.clientWidth);
-    const target = Math.max(0, Math.min(max, center - nav.clientWidth / 2));
-    if (Math.abs(nav.scrollLeft - target) < 1) return;
-    nav.scrollTo({ left: target, behavior: 'auto' });
-  };
-  const setCurrent = (id) => {
-    links.forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#' + id));
-    dots.forEach((d) => {
-      const on = d.getAttribute('data-sec') === id;
-      d.classList.toggle('on', on);
-      d.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    revealNav(links.find((a) => a.getAttribute('href') === '#' + id));
-  };
-  const indexFromScroll = () => {
-    const w = deck.clientWidth || 1;
-    return Math.max(0, Math.min(secs.length - 1, Math.round(deck.scrollLeft / w)));
-  };
-  const syncFromDeck = () => {
-    raf = 0;
-    const i = indexFromScroll();
-    const id = secs[i] && secs[i].id;
-    if (!id) return;
-    if (tapLock && id !== tapLock) return;
-    if (tapLock && id === tapLock) tapLock = null;
-    if (i === current) return;
-    current = i;
-    setCurrent(id);
-  };
-  const goTo = (id, smooth) => {
-    const i = secs.findIndex((s) => s.id === id);
-    if (i < 0) return;
-    tapLock = id;
-    clearTimeout(tapTimer);
-    tapTimer = setTimeout(() => { tapLock = null; }, 700);
-    current = i;
-    setCurrent(id);
-    deck.scrollTo({ left: i * deck.clientWidth, behavior: smooth ? 'smooth' : 'instant' });
-  };
-  links.forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); goTo(a.getAttribute('href').slice(1), true); }));
-  dots.forEach((d) => d.addEventListener('click', () => goTo(d.getAttribute('data-sec'), true)));
-  $('out').onclick = () => { lockAgain(); };
-  deck.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(syncFromDeck); }, { passive: true });
-  deck.addEventListener('scrollend', () => { tapLock = null; syncFromDeck(); });
-  let rz = 0;
-  const onResize = () => {
-    clearTimeout(rz);
-    rz = setTimeout(() => {   // ecrã rodado ou redimensionado: refaz o layout e volta à secção atual
-      layoutPage();
-      if (current >= 0) deck.scrollTo({ left: current * deck.clientWidth, behavior: 'instant' });
-      revealNav(links[current]);
-    }, 120);
-    if (!raf) raf = requestAnimationFrame(syncFromDeck);
-  };
-  window.addEventListener('resize', onResize);
-  window.addEventListener('orientationchange', onResize);
-  syncFromDeck();
-}
-
 $('f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const b = $('go'), er = $('err'); b.disabled = true; b.textContent = 'A abrir…'; er.hidden = true;
@@ -511,13 +1053,13 @@ $('f').addEventListener('submit', async (e) => {
   finally { b.disabled = false; b.textContent = 'Abrir'; }
 });
 
-
-function hideChartTip(){
+// ---------- Tooltips dos Gráficos e Clique nas Barras YTD ----------
+function hideChartTip() {
   const tip = $('chart-tip');
   if (tip) tip.hidden = true;
   document.querySelectorAll('.c-on').forEach((el) => el.classList.remove('c-on'));
 }
-function showChartTip(hit){
+function showChartTip(hit) {
   let tip = $('chart-tip');
   if (!tip) {
     tip = document.createElement('div');
@@ -546,33 +1088,47 @@ function showChartTip(hit){
   tip.style.left = x + 'px';
   tip.style.top = y + 'px';
 }
+
 document.addEventListener('click', (e) => {
   const hit = e.target.closest && e.target.closest('.c-hit');
-  if (hit) { e.preventDefault(); showChartTip(hit); }
-  else if (!(e.target.closest && e.target.closest('#chart-tip'))) hideChartTip();
+  if (hit) {
+    e.preventDefault();
+    const om = hit.getAttribute('data-open-month');
+    if (om !== null && om !== '') {
+      ST.monthIdx = Number(om);
+      refreshMensal();
+      setTab('mensal');
+      return;
+    }
+    showChartTip(hit);
+  } else if (!(e.target.closest && e.target.closest('#chart-tip'))) {
+    hideChartTip();
+  }
 });
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') hideChartTip();
-  else if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('c-hit')) { e.preventDefault(); showChartTip(e.target); }
-  else if (document.body.classList.contains('is-open') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
-    const deck = $('deck'); if (!deck) return;
-    const secs = [...deck.querySelectorAll(':scope > section')];
-    const dr = deck.getBoundingClientRect();
-    const i = secs.findIndex((sec) => Math.abs(sec.getBoundingClientRect().left - dr.left) < dr.width / 2);
-    const j = i + (e.key === 'ArrowRight' ? 1 : -1);
-    if (j < 0 || j >= secs.length) return;
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('c-hit')) {
     e.preventDefault();
-    secs[j].scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+    const om = e.target.getAttribute('data-open-month');
+    if (om !== null && om !== '') { ST.monthIdx = Number(om); refreshMensal(); setTab('mensal'); return; }
+    showChartTip(e.target);
+  } else if (document.body.classList.contains('is-open') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+    if (/INPUT|SELECT|TEXTAREA/.test((document.activeElement && document.activeElement.tagName) || '')) return;
+    const i = TABS.findIndex((t) => t[0] === ST.tab);
+    const j = i + (e.key === 'ArrowRight' ? 1 : -1);
+    if (j >= 0 && j < TABS.length) { e.preventDefault(); setTab(TABS[j][0]); }
   }
 });
 document.addEventListener('scroll', hideChartTip, { passive: true, capture: true });
 
+// ---------- Tema Claro / Escuro ----------
 const THEME_KEY = 'theme';
-const THEME_META = { light: '#0f7b4f', dark: '#10241b' };
+const THEME_META = { light: '#0d6a43', dark: '#0e1b15' };
 const ICON_SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></g></svg>';
 const ICON_MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 14.3A8.4 8.4 0 1 1 9.7 3 7 7 0 0 0 21 14.3z"/></svg>';
-function currentTheme(){ return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
-function applyTheme(t, persist){
+function currentTheme() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
+function applyTheme(t, persist) {
   document.documentElement.setAttribute('data-theme', t);
   document.documentElement.style.colorScheme = t;
   const m = document.querySelector('meta[name="theme-color"]');
@@ -580,7 +1136,7 @@ function applyTheme(t, persist){
   if (persist) { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} }
   syncThemeButtons();
 }
-function syncThemeButtons(){
+function syncThemeButtons() {
   const dark = currentTheme() === 'dark';
   document.querySelectorAll('[data-theme-toggle]').forEach((b) => {
     b.setAttribute('aria-label', dark ? 'Mudar para tema claro' : 'Mudar para tema escuro');
@@ -588,7 +1144,7 @@ function syncThemeButtons(){
     b.innerHTML = dark ? ICON_SUN : ICON_MOON;
   });
 }
-function toggleTheme(){ applyTheme(currentTheme() === 'dark' ? 'light' : 'dark', true); }
+function toggleTheme() { applyTheme(currentTheme() === 'dark' ? 'light' : 'dark', true); }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-theme-toggle]'); if (b) toggleTheme(); });
 try {
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
@@ -596,8 +1152,9 @@ try {
   });
 } catch (e) {}
 syncThemeButtons();
-(function(){ const v = $('lock-ver'); if (v) v.textContent = APP_VER; })();
+(function () { const v = $('lock-ver'); if (v) v.textContent = APP_VER; })();
 
+// ---------- Service Worker ----------
 if ('serviceWorker' in navigator) {
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -615,6 +1172,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+// ---------- Boot ----------
 (async () => {
   try {
     const key = await loadSessionKey();

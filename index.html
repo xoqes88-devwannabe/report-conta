@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Report Conta Revolut</title>
-<meta name="theme-color" content="#0f7b4f">
+<meta name="theme-color" content="#0d6a43">
 <script>
 (function(){
   var t;
@@ -14,7 +14,7 @@
   document.documentElement.setAttribute('data-theme', t);
   document.documentElement.style.colorScheme = t;
   var m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.setAttribute('content', t === 'dark' ? '#10241b' : '#0f7b4f');
+  if (m) m.setAttribute('content', t === 'dark' ? '#0e1b15' : '#0d6a43');
   var standalone = (window.navigator.standalone === true)
     || (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches));
   if (standalone) document.documentElement.classList.add('standalone');
@@ -36,15 +36,17 @@
 <main id="lock" class="lock">
   <div class="safe-spacer" aria-hidden="true"></div>
   <div class="lock-body">
-  <img src="icons/icon-192.png" width="88" height="88" alt="" class="logo">
-  <h1>Report Conta Revolut</h1>
-  <p class="sub">Relatório da conta Revolut, só para vocês.</p>
-  <form id="f" autocomplete="off">
-    <input id="pw" type="password" placeholder="Palavra-passe" autocomplete="current-password" required aria-label="Palavra-passe">
-    <button id="go" type="submit">Abrir</button>
-  </form>
-  <p id="err" class="err" role="alert" hidden></p>
-  <p class="ver" id="lock-ver">v9.4.1</p>
+    <div class="lock-card">
+      <img src="icons/icon-192.png" width="76" height="76" alt="" class="logo">
+      <h1>Report Conta Revolut</h1>
+      <p class="sub">Painel financeiro pessoal, cifrado no dispositivo.</p>
+      <form id="f" autocomplete="off">
+        <input id="pw" type="password" placeholder="Palavra-passe" autocomplete="current-password" required aria-label="Palavra-passe">
+        <button id="go" type="submit">Abrir</button>
+      </form>
+      <p id="err" class="err" role="alert" hidden></p>
+      <p class="ver" id="lock-ver">v10.0.0</p>
+    </div>
   </div>
 </main>
 <div id="app" hidden></div>
