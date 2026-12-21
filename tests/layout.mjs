@@ -1,10 +1,10 @@
-// Teste: layout responsivo v10.0.0 em vários tamanhos + capturas em /workspace/gastos-app-screens/v10/.
+// Teste: layout responsivo v10.1.0 em vários tamanhos + capturas em /workspace/gastos-app-screens/v10/.
 // Uso: APP_PASSWORD=… node tests/layout.mjs <baseUrl>
 import { spawn } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 const base = process.argv[2] || 'http://localhost:8123/';
 const pw = process.env.APP_PASSWORD; if (!pw) { console.error('falta APP_PASSWORD'); process.exit(2); }
-const out = '/workspace/gastos-app-screens/v10'; mkdirSync(out, { recursive: true });
+const out = '/workspace/gastos-app-screens/v10.1'; mkdirSync(out, { recursive: true });
 const ch = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=9336', '--user-data-dir=/tmp/layout-' + Date.now(), '--window-size=1280,800', 'about:blank'], { stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 3500));
 const targets = await (await fetch('http://127.0.0.1:9336/json')).json();
@@ -70,7 +70,7 @@ for (const [w, h] of SIZES) {
       const r = await send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(`${out}/mobile-${t}.png`, Buffer.from(r.result.data, 'base64'));
     }
-    if (w === 1280 && h === 800 && (t === 'mensal' || t === 'anual')) {
+    if (w === 1280 && h === 800 && (t === 'mensal' || t === 'anual' || t === 'poupar')) {
       const r = await send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(`${out}/desktop-${t}.png`, Buffer.from(r.result.data, 'base64'));
     }

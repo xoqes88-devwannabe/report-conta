@@ -1,10 +1,10 @@
-// Teste E2E v10.0.0: login, sessão 30 dias, 5 separadores, toggle de comparação, detalhe de categoria, Contas e Sair.
+// Teste E2E v10.1.0: login, sessão 30 dias, 5 separadores, toggle de comparação, detalhe de categoria, Contas e Sair.
 // Uso: APP_PASSWORD=… node tests/e2e.mjs <baseUrl>
 import { spawn } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 const base = process.argv[2] || 'http://localhost:8123/';
 const pw = process.env.APP_PASSWORD; if (!pw) { console.error('falta APP_PASSWORD'); process.exit(2); }
-const shots = '/workspace/gastos-app-screens/v10';
+const shots = '/workspace/gastos-app-screens/v10.1';
 mkdirSync(shots, { recursive: true });
 const profile = '/tmp/gastos-e2e-' + Date.now();
 const ch = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=9333', '--user-data-dir=' + profile, '--window-size=390,844', 'about:blank'], { stdio: 'ignore' });
@@ -77,12 +77,12 @@ if (!await waitLock()) fail('login não voltou após reload', await state());
 await typePw(pw);
 const good = await waitOpen();
 if (!good) fail('palavra-passe certa não abriu o relatório', await state());
-if (good.ver !== 'v10.0.0') fail('versão não é v10.0.0', good);
+if (good.ver !== 'v10.1.0') fail('versão não é v10.1.0', good);
 if (good.hasDeck) fail('ainda existe #deck horizontal', good);
 if (good.activeTab !== 'mensal' || good.navOn !== 'mensal') fail('não abriu no separador Mensal', good);
 if (good.hasPw) fail('a palavra-passe aparece no DOM', good);
 if (good.headerTop == null || good.headerTop < 28) fail('título sem safe-area no topo', good);
-console.log('v10.0.0 aberto em Mensal:', JSON.stringify({ ver: good.ver, tabsCount: good.tabsCount, headerTop: good.headerTop }));
+console.log('v10.1.0 aberto em Mensal:', JSON.stringify({ ver: good.ver, tabsCount: good.tabsCount, headerTop: good.headerTop }));
 
 // Testar toggle de comparação em Mensal (Mês anterior -> 2 meses antes -> Média anual)
 await ev(`document.querySelector('#cmp-toggle button[data-cmp="prev2"]').click()`); await sleep(150);
@@ -104,6 +104,9 @@ const janTxt = await ev(`document.getElementById('tab-mensal').innerText`);
 if (!/não há dados de mês anterior/i.test(janTxt)) fail('Janeiro sem mês anterior não mostrou aviso limpo');
 // Voltar a Novembro
 await ev(`(()=>{const s=document.getElementById('month-sel');s.value='10';s.dispatchEvent(new Event('change',{bubbles:true}));})()`); await sleep(150);
+const gc = await ev(`document.getElementById('gasto-conta')?document.getElementById('gasto-conta').innerText:''`);
+const mt = await ev(`document.getElementById('tab-mensal').innerText`);
+if (!/Gasto por conta/.test(mt) || /Origem do dinheiro/.test(mt) || !/ActivoBank/.test(gc) || !/Via Verde .*NOS/.test(gc) || /Subs ActivoBank/.test(gc)) fail('Gasto por conta sem ActivoBank agrupado', gc);
 console.log('Mensal: toggle de comparação, expansão de categoria e caso limite Jan ok');
 
 // Navegar pelos 5 separadores
@@ -147,6 +150,10 @@ if (!accClosed) fail('acordeão de notas devia começar fechado');
 await ev(`document.querySelector('#tab-poupar details.acc summary').click()`); await sleep(100);
 const accOpen = await ev(`document.querySelector('#tab-poupar details.acc').open`);
 if (!accOpen) fail('acordeão de notas não abriu ao clicar');
+const pl = await ev(`(document.getElementById('plano-poupanca')||{}).innerText||''`);
+const pv = await ev(`document.getElementById('tab-poupar').innerText`);
+if (!/25\s000/.test(pl) || !/1\s336,16/.test(pl) || !/13 meses/.test(pl) || !/17\s370,04/.test(pl) || !/20\s629,96/.test(pv) || !/Reforçado vs Levantado/.test(pv)) fail('plano de poupança 25 000 € incompleto', pl);
+console.log('plano poupança ok:', (await ev(`document.getElementById('plano-veredito').innerText`)));
 console.log('Onde Poupar e acordeão ok');
 
 // Reload mantém sessão (30 dias)

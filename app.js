@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const APP_VER = 'v10.0.0';
+const APP_VER = 'v10.1.0';
 const NB = '\u00A0';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const eur = (n) => { const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
@@ -392,13 +392,12 @@ function buildMensalHtml(D) {
   const topDrivers = drivers.slice(0, 5);
 
   // Fontes do mês
+  const abParts = [['Via Verde', D.spendViaVerde[m] || 0], ['NOS', D.spendNos[m] || 0], ['Subscrições', D.spendSubsAb[m] || 0]].filter((x) => x[1] > 0);
   const srcRows = [
-    ['Revolut', D.spendRev[m], 'rev'],
-    ['Coverflex', D.spendCoverflex[m], 'cf'],
-    ['Outro cartão', D.spendOther[m], ''],
-    ['Via Verde', D.spendViaVerde[m], 'vv'],
-    ['NOS', D.spendNos[m], 'nos'],
-    ['Subs ActivoBank', D.spendSubsAb[m], 'ab']
+    ['Revolut', D.spendRev[m] || 0, 'rev', ''],
+    ['ActivoBank', r2(sum(abParts.map((x) => x[1]))), 'ab', abParts.map((x) => x[0] + ' ' + eur(x[1])).join(' · ')],
+    ['Coverflex', D.spendCoverflex[m] || 0, 'cf', ''],
+    ['Outros cartões', D.spendOther[m] || 0, '', 'faturas Continente fora da Revolut e do Coverflex']
   ].filter((x) => x[1] > 0);
 
   return `
@@ -484,9 +483,9 @@ function buildMensalHtml(D) {
         <div class="drv-val">${hasCmp ? deltaBadge(d.curV, d.cmpV, { round: true }) : `<strong>${eur(d.curV)}</strong>`}</div>
       </div>`).join('')}
     </div>
-    <h3 style="margin:16px 0 8px">Origem do dinheiro em ${esc(MONTHS_FULL[m])}</h3>
-    <div class="kv-list">
-      ${srcRows.map((s) => `<div class="kv-row"><span><span class="tag ${s[2]}">${esc(s[0])}</span></span><strong>${eur(s[1])} · ${pct(s[1] / (curTot || 1) * 100)}</strong></div>`).join('')}
+    <h3 style="margin:16px 0 8px">Gasto por conta em ${esc(MONTHS_FULL[m])}</h3>
+    <div class="kv-list" id="gasto-conta">
+      ${srcRows.map((s) => `<div class="kv-row"><span><span class="tag ${s[2]}">${esc(s[0])}</span>${s[3] ? `<br><small class="sub-lbl">${esc(s[3])}</small>` : ''}</span><strong>${eur(s[1])} · ${pct(s[1] / (curTot || 1) * 100)}</strong></div>`).join('')}
     </div>
   </div>
   `;
@@ -547,7 +546,8 @@ function buildAnualHtml(D) {
     <div class="card-head"><h3>Poupança (Boosted / Cash Funds)</h3><small>Líquido ${sgn(totSav)} · reforçou ${pos}/${n} meses</small></div>
     ${stackedColumns(M, [savNet.map((v) => Math.max(v, 0)), savNet.map((v) => Math.max(-v, 0))], ['var(--g)', 'var(--warn)'], { names: ['Reforçou', 'Retirou'], signed: savNet, aria: 'Poupança líquida por mês', id: 'poup' })}
     <div class="legend"><span><i style="background:var(--g)"></i>Reforçou</span><span><i style="background:var(--warn)"></i>Retirou mais do que depositou</span></div>
-    <p class="note" style="margin-top:10px">${esc(D.savNote)}</p>
+    <p class="note" style="margin-top:10px">${(() => { const p = savingsPlan(D); return `<b>Meta 25 000 € até dez 2027:</b> ${pct(p.pctDone)} concluído, faltam ${eur(p.falta)} (${eur(p.need)}/mês). Ver o plano em <a href="#" data-goto="poupar">Poupar</a>.`; })()}</p>
+    <p class="note" style="margin-top:6px">${esc(D.savNote)}</p>
   </div>
 
   <div class="card">
@@ -760,6 +760,81 @@ function buildContasHtml(D) {
   `;
 }
 
+// ---------- Plano de poupança (meta 25 000 € em dez 2027) ----------
+const SAV_GOAL = 25000, SAV_GOAL_Y = 2027, SAV_GOAL_M = 11, SAV_BASE = 1000;
+function savingsPlan(D) {
+  const M = D.months, n = M.length, y = Number((String(D.period).match(/(\d{4})/) || [0, 2026])[1]);
+  const left = Math.max(1, (SAV_GOAL_Y - y) * 12 + (SAV_GOAL_M - (n - 1)));
+  const net = M.map((_, i) => r2(D.savDep[i] - D.savWd[i]));
+  const bal = D.savBal[n - 1], falta = Math.max(0, r2(SAV_GOAL - bal)), need = r2(falta / left);
+  const ci = (D.credit || []).findIndex((v) => v > 0);
+  let st = ci >= 0 && ci < n - 1 ? ci + 1 : Math.max(0, n - 5);
+  const stable = net.slice(st), recent = r2(sum(stable) / stable.length);
+  const opening = r2(D.savBal[0] - net[0]), yearAvg = r2((bal - opening) / n);
+  const projRecent = r2(bal + recent * left), projYear = r2(bal + yearAvg * left), projBase = r2(bal + SAV_BASE * left);
+  const ratio = recent / (need || 1);
+  const verdict = ratio >= 1 ? ['good', 'No caminho certo'] : ratio >= 0.75 ? ['warn', 'Ligeiramente atrasado'] : ['bad', 'Fora do caminho'];
+  const wdStable = r2(sum(D.savWd.slice(st))), depStable = r2(sum(D.savDep.slice(st)));
+  return { n, left, net, bal, falta, need, st, recent, opening, yearAvg, projRecent, projYear, projBase, verdict, wdStable, depStable, pctDone: bal / SAV_GOAL * 100, ci };
+}
+function _planChart(D, p) {
+  const W = CHW, H = chartH(W) + 20, pl = 8, pr = 8, pt = 24, pb = 26, tot = p.n + p.left, bw = (W - pl - pr) / tot;
+  const max = SAV_GOAL * 1.08, Y = (v) => H - pb - (v / max) * (H - pt - pb), X = (i) => pl + i * bw + bw / 2;
+  const mo = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="Saldo de poupança e trajetória até 25 000 €">`;
+  o += `<line x1="${pl}" x2="${W - pr}" y1="${Y(SAV_GOAL).toFixed(1)}" y2="${Y(SAV_GOAL).toFixed(1)}" stroke="var(--good)" stroke-width="1" stroke-dasharray="2 3" opacity=".6"/>`;
+  o += `<text x="${pl + 2}" y="${(Y(SAV_GOAL) - 4).toFixed(1)}" font-size="9.5" font-weight="700" fill="var(--good)">Meta 25 000 €</text>`;
+  for (let i = 0; i < p.n; i++) {
+    const v = D.savBal[i], x = pl + i * bw + bw * .15, w = bw * .7, ex = p.ci >= 0 && i >= p.ci - 2 && i <= p.ci;
+    o += `<rect class="c-seg" data-g="pl-${i}" x="${x.toFixed(1)}" y="${Y(v).toFixed(1)}" width="${w.toFixed(1)}" height="${(H - pb - Y(v)).toFixed(1)}" rx="2" fill="${ex ? 'var(--credit)' : 'var(--g)'}"/>`;
+    o += `<rect class="c-hit" data-g="pl-${i}" data-title="${esc(D.months[i])} 2026" data-rows="${esc('Reforçado::' + eur(D.savDep[i]) + '||Levantado::' + eur(D.savWd[i]) + '||Líquido::' + sgn(p.net[i]) + '||Saldo::' + eur(v))}" tabindex="0" role="button" x="${(pl + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
+  }
+  const x0 = X(p.n - 1), y0 = Y(p.bal), x1 = X(tot - 1);
+  o += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${Y(SAV_GOAL).toFixed(1)}" stroke="var(--good)" stroke-width="2.2" stroke-dasharray="6 4"/>`;
+  o += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${Y(p.projBase).toFixed(1)}" stroke="var(--cf)" stroke-width="1.6" stroke-dasharray="3 3"/>`;
+  o += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${Y(p.projRecent).toFixed(1)}" stroke="var(--bad)" stroke-width="1.6" stroke-dasharray="3 3"/>`;
+  for (let i = 0; i < tot; i++) {
+    const mi = i % 12; if (tot > 16 && i % 2 && i !== tot - 1) continue;
+    o += `<text x="${X(i).toFixed(1)}" y="${H - 11}" font-size="9.5" text-anchor="middle" fill="${i < p.n ? 'var(--mut)' : 'var(--line2)'}">${mo[mi]}</text>`;
+  }
+  o += `<text x="${X(0).toFixed(1)}" y="${H - 1}" font-size="8.5" fill="var(--mut)">2026</text><text x="${X(12).toFixed(1)}" y="${H - 1}" font-size="8.5" fill="var(--mut)">2027</text>`;
+  return o + '</svg>';
+}
+function buildPlanoHtml(D) {
+  const p = savingsPlan(D), M = D.months, v = p.verdict;
+  const stLbl = M[p.st] + '–' + M[p.n - 1];
+  const gapR = r2(p.projRecent - SAV_GOAL), gapB = r2(p.projBase - SAV_GOAL), extra = r2(p.need - SAV_BASE);
+  const noWd = r2(p.bal + p.wdStable);
+  return `<div class="card full plano" id="plano-poupanca">
+    <div class="card-head"><h3>Plano de Poupança · Meta 25 000 € até dezembro de 2027</h3><span class="delta ${v[0] === 'warn' ? 'neu' : v[0]}" id="plano-veredito" style="${v[0] === 'warn' ? 'background:#fef3c7;color:#b45309;border-color:#fde68a' : ''}">${v[0] === 'good' ? '✓' : '!'} ${esc(v[1])}</span></div>
+    <div class="split-bar" style="height:12px" aria-hidden="true"><i style="width:${Math.min(100, p.pctDone).toFixed(1)}%;background:var(--g)"></i></div>
+    <div class="split-leg" style="margin-bottom:12px"><span>Saldo <strong>${eur(p.bal)}</strong> (${pct(p.pctDone)})</span><span>Faltam <strong>${eur(p.falta)}</strong> em ${p.left} meses</span></div>
+    <div class="metrics">
+      <div class="m"><span>Reforço líquido necessário</span><b>${eur(p.need)}/mês</b><i>${p.left} meses até dez 2027 (atualiza-se sozinho)</i></div>
+      <div class="m"><span>Ritmo recente (${esc(stLbl)})</span><b>${sgn(p.recent)}/mês</b><i>líquido médio após o crédito auto</i></div>
+      <div class="m"><span>Ritmo médio do ano</span><b>${sgn(p.yearAvg)}/mês</b><i>(saldo atual − saldo inicial ${eur(p.opening)}) / ${p.n} meses</i></div>
+      <div class="m"><span>Projeção dez 2027 (ritmo recente)</span><b>${eur(p.projRecent)}</b><i>desvio ${sgn(gapR)} face à meta · ao ritmo do ano: ${eur(p.projYear)}</i></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Saldo e trajetória até 25 000 €</h3><small>Barras = saldo no fim do mês</small></div>
+    ${chartWrap(_planChart, [D, p])}
+    <div class="legend"><span><i style="background:var(--g)"></i>Saldo</span><span><i style="background:var(--credit)"></i>Abr–jun: crédito auto</span><span><i style="background:var(--good)"></i>Necessário</span><span><i style="background:var(--cf)"></i>Só 1 000 €/mês</span><span><i style="background:var(--bad)"></i>Ritmo recente</span></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Plano prático</h3><small>Como chegar aos 25 000 €</small></div>
+    <div class="drv-list">
+      <div class="drv-item"><div class="drv-info"><div class="drv-title">Cenário 1 · Só os 1 000 €/mês, sem levantar</div><div class="drv-sub">${eur(p.bal)} + ${p.left} × 1 000 € = ${eur(p.projBase)} em dez 2027</div></div><div class="drv-val"><span class="delta ${gapB >= 0 ? 'good' : 'bad'}">${sgn(gapB)}</span></div></div>
+      <div class="drv-item"><div class="drv-info"><div class="drv-title">Cenário 2 · Ritmo necessário: ${eur0(p.need)}/mês líquidos</div><div class="drv-sub">Manter os 1 000 €/mês intocáveis + ${eur0(extra)}/mês extra (≈ ${eur0(extra * p.left)} no total), por exemplo canalizando subsídios de férias e Natal ou cortes nos variáveis</div></div><div class="drv-val"><span class="delta good">Meta</span></div></div>
+      <div class="drv-item"><div class="drv-info"><div class="drv-title">O «furo» dos levantamentos (${esc(stLbl)})</div><div class="drv-sub">Reforçado ${eur(p.depStable)}, levantado ${eur(p.wdStable)}. Sem essas retiradas, o saldo seria ${eur(noWd)} em vez de ${eur(p.bal)}.</div></div><div class="drv-val"><span class="delta bad">−${eur0(p.wdStable)}</span></div></div>
+    </div>
+  </div>
+  <div class="card full">
+    <div class="card-head"><h3>Reforçado vs Levantado</h3><small>* abr–jun: movimentação extraordinária do crédito auto</small></div>
+    ${table(['Mês', 'Reforçado', 'Levantado', 'Líquido', 'Saldo'], M.map((m, i) => [m + (p.ci >= 0 && i >= p.ci - 2 && i <= p.ci ? ' *' : ''), eur(D.savDep[i]), eur(D.savWd[i]), { html: `<span class="${p.net[i] >= 0 ? 'yes' : 'no'}">${sgn(p.net[i])}</span>` }, eur(D.savBal[i])]), ['', 'n', 'n', 'n', 'n'])}
+  </div>`;
+}
+
 // ---------- Renderização: Separador 5 — ONDE POUPAR ----------
 function buildPouparHtml(D) {
   const V = D.save, M = D.months, n = M.length;
@@ -774,7 +849,8 @@ function buildPouparHtml(D) {
   const weTot = D.wdSpend[5] + D.wdSpend[6], cardTot = sum(D.wdSpend), wePct = weTot / (cardTot || 1) * 100;
 
   return `
-  <div class="sec-head full"><h2>Onde Poupar</h2><span class="sub-lbl">Tendências, hábitos e margem concreta de corte</span></div>
+  <div class="sec-head full"><h2>Onde Poupar</h2><span class="sub-lbl">Meta de poupança, tendências e margem de corte</span></div>
+  ${buildPlanoHtml(D)}
   ${V ? `<div class="metrics full">
     <div class="m"><span>Potencial anual estimado</span><b>${eur(V.total)}</b><i>soma de hipóteses realistas</i></div>
     <div class="m"><span>Fácil (cortes diretos)</span><b>${eur(V.easy)}</b><i>${V.items.filter((i) => i.kind === 'fácil').length} subscrições ou alugueres</i></div>
@@ -904,6 +980,8 @@ function wireAppEvents() {
   appWired = true;
 
   app.addEventListener('click', (e) => {
+    const gt = e.target.closest('[data-goto]');
+    if (gt) { e.preventDefault(); setTab(gt.dataset.goto); return; }
     const tabBtn = e.target.closest('button[data-tab]');
     if (tabBtn) { setTab(tabBtn.dataset.tab); return; }
 
