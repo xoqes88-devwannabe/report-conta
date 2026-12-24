@@ -40,12 +40,19 @@
       <img src="icons/icon-192.png" width="76" height="76" alt="" class="logo">
       <h1>Report Conta Revolut</h1>
       <p class="sub">Painel financeiro pessoal, cifrado no dispositivo.</p>
-      <form id="f" autocomplete="off">
+      <div id="bio-panel" hidden>
+        <button type="button" id="bio-go" class="bio-go"><span class="bio-ico" aria-hidden="true"></span><span id="bio-go-lbl">Desbloquear com Face ID</span></button>
+        <button type="button" id="use-pw" class="link-btn">Usar password</button>
+      </div>
+      <form id="f" autocomplete="on">
+        <input type="text" id="bio-user" name="username" autocomplete="username" value="relatorio" readonly tabindex="-1" aria-hidden="true" class="sr-only">
         <input id="pw" type="password" placeholder="Palavra-passe" autocomplete="current-password" required aria-label="Palavra-passe">
+        <label id="bio-opt" class="bio-opt" hidden><input type="checkbox" id="bio-opt-cb"><span id="bio-opt-lbl">Ativar Face ID para as próximas entradas</span></label>
         <button id="go" type="submit">Abrir</button>
       </form>
+      <button type="button" id="back-bio" class="link-btn" hidden>Voltar ao Face ID</button>
       <p id="err" class="err" role="alert" hidden></p>
-      <p class="ver" id="lock-ver">v10.1.0</p>
+      <p class="ver" id="lock-ver">v10.2.0</p>
     </div>
   </div>
 </main>

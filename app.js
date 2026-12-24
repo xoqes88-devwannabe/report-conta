@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const APP_VER = 'v10.1.0';
+const APP_VER = 'v10.2.0';
 const NB = '\u00A0';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const eur = (n) => { const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
@@ -21,16 +21,16 @@ async function decryptWithKey(key, j) {
 }
 async function deriveAndDecrypt(pw, j) {
   const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(j.salt), iterations: j.iter, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(j.salt), iterations: j.iter, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
   const D = await decryptWithKey(key, j);
   return { D, key };
 }
 
-const IDB_NAME = 'gastos-session', IDB_STORE = 'key', SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+const IDB_NAME = 'gastos-session', IDB_STORE = 'key', BIO_STORE = 'bio', SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 function openSessionDb() {
   return new Promise((resolve, reject) => {
-    const q = indexedDB.open(IDB_NAME, 1);
-    q.onupgradeneeded = () => { if (!q.result.objectStoreNames.contains(IDB_STORE)) q.result.createObjectStore(IDB_STORE); };
+    const q = indexedDB.open(IDB_NAME, 2);
+    q.onupgradeneeded = () => { const d = q.result; if (!d.objectStoreNames.contains(IDB_STORE)) d.createObjectStore(IDB_STORE); if (!d.objectStoreNames.contains(BIO_STORE)) d.createObjectStore(BIO_STORE); };
     q.onsuccess = () => resolve(q.result);
     q.onerror = () => reject(q.error);
   });
@@ -922,12 +922,15 @@ function render(D) {
         </div>
         <div class="actions">
           <button type="button" class="theme-btn" data-theme-toggle aria-label="Mudar tema"></button>
+          <button type="button" class="theme-btn" id="bio-btn" hidden aria-label="Face ID"></button>
           <button type="button" id="out">Sair</button>
           <span class="ver-pill" id="app-ver" title="versão da app">${APP_VER}</span>
         </div>
       </div>
       <nav class="top-nav" id="top-nav" role="tablist" aria-label="Separadores">${navBtns(false)}</nav>
     </header>
+    <div id="bio-sheet" class="bio-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="bio-sheet-title"><div class="bio-sheet-card"><h3 id="bio-sheet-title"></h3><p id="bio-sheet-txt" class="note"></p><div class="bio-sheet-actions"><button type="button" id="bio-sheet-a"></button><button type="button" id="bio-sheet-b" hidden></button><button type="button" id="bio-sheet-cancel">Cancelar</button></div></div></div>
+    <div id="bio-banner" class="bio-banner" hidden><span id="bio-banner-txt">Queres entrar com Face ID nas próximas vezes?</span><button type="button" id="bio-banner-yes">Ativar Face ID</button><button type="button" id="bio-banner-no">Agora não</button></div>
     <main id="main">
       <section id="tab-mensal" class="tab-panel" data-tab="mensal" role="tabpanel">${buildMensalHtml(D)}</section>
       <section id="tab-anual" class="tab-panel" data-tab="anual" role="tabpanel" hidden>${buildAnualHtml(D)}</section>
@@ -1087,11 +1090,13 @@ async function openReport(D) {
   layoutPage();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutPage);
   syncThemeButtons();
+  updateBioUi();
 }
 
 async function lockAgain() {
   hideChartTip();
   await deleteSessionKey();
+  MEM_RAW = null; CUR_D = null;
   const app = $('app');
   app.hidden = true;
   app.innerHTML = '';
@@ -1104,11 +1109,12 @@ async function lockAgain() {
   const b = $('go'); if (b) { b.disabled = false; b.textContent = 'Abrir'; }
   window.scrollTo(0, 0);
   syncThemeButtons();
-  if (inp) try { inp.focus(); } catch (e) {}
+  await applyLockMode(!!BIO);
 }
 
 function showLock() {
   document.documentElement.classList.remove('booting');
+  applyLockMode(!!BIO);
   const lock = $('lock');
   lock.hidden = false;
   lock.removeAttribute('aria-hidden');
@@ -1125,8 +1131,13 @@ $('f').addEventListener('submit', async (e) => {
     const j = await loadEnc();
     let out;
     try { out = await deriveAndDecrypt($('pw').value, j); } catch (x) { er.textContent = 'Palavra-passe errada.'; er.hidden = false; return; }
-    try { await saveSessionKey(out.key); } catch (x) {}
+    await rememberKey(out.key);
+    try { await saveSessionKey(await nonExtractable(out.key)); } catch (x) {}
+    const fromPw = true;
     await openReport(out.D);
+    const wantBio = fromPw && !BIO && BIO_AVAIL && $('bio-opt-cb') && $('bio-opt-cb').checked;
+    if (wantBio) { await enableBio(); if (!BIO) maybeShowBioBanner(); }
+    else if (fromPw) maybeShowBioBanner();
   } catch (x) { er.textContent = 'Não consegui carregar os dados. Tenta de novo.'; er.hidden = false; }
   finally { b.disabled = false; b.textContent = 'Abrir'; }
 });
@@ -1252,6 +1263,8 @@ if ('serviceWorker' in navigator) {
 
 // ---------- Boot ----------
 (async () => {
+  BIO = await bioLoad();
+  if (BIO) { showLock(); await applyLockMode(true); return; }   // Face ID ativo: nunca abre sozinho
   try {
     const key = await loadSessionKey();
     if (key) {
@@ -1262,3 +1275,202 @@ if ('serviceWorker' in navigator) {
   } catch (e) { await deleteSessionKey(); }
   showLock();
 })();
+
+// ---------- Face ID / biometria (WebAuthn, por dispositivo) ----------
+let BIO = null;            // config biométrica deste dispositivo (IndexedDB)
+let MEM_RAW = null;        // bytes da chave AES só em memória enquanto desbloqueado
+let BIO_AVAIL = false;
+let biometricInProgress = false, bioGraceUntil = 0, hiddenAt = 0;
+const IS_APPLE = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const BIO_NAME = IS_APPLE ? 'Face ID' : 'biometria';
+const FACE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9v1.5M15 9v1.5M12 9.5v3.5h-1"/><path d="M9 16c1.8 1.2 4.2 1.2 6 0"/></svg>';
+const hex = (u8) => [...new Uint8Array(u8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
+const bioBusy = () => biometricInProgress || Date.now() < bioGraceUntil;
+
+async function idbGet(store, k) { const db = await openSessionDb(); return new Promise((res, rej) => { const g = db.transaction(store, 'readonly').objectStore(store).get(k); g.onsuccess = () => res(g.result); g.onerror = () => rej(g.error); }); }
+async function idbPut(store, k, v) { const db = await openSessionDb(); return new Promise((res, rej) => { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).put(v, k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+async function idbDel(store, k) { const db = await openSessionDb(); return new Promise((res, rej) => { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).delete(k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+async function bioLoad() { try { return (await idbGet(BIO_STORE, 'cfg')) || null; } catch (e) { return null; } }
+
+async function rememberKey(key) { try { MEM_RAW = new Uint8Array(await crypto.subtle.exportKey('raw', key)); } catch (e) { MEM_RAW = null; } }
+async function nonExtractable(key) { const raw = await crypto.subtle.exportKey('raw', key); return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']); }
+
+async function detectBio() {
+  try { BIO_AVAIL = !!(window.PublicKeyCredential && window.isSecureContext && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (e) { BIO_AVAIL = false; }
+  updateBioUi();
+  applyLockMode(!!BIO && $('app').hidden);
+}
+function updateBioUi() {
+  const b = $('bio-btn'); if (!b) return;
+  b.hidden = !(BIO_AVAIL || BIO);
+  b.innerHTML = FACE_SVG;
+  b.classList.toggle('on', !!BIO);
+  b.setAttribute('aria-label', BIO ? BIO_NAME + ' ativo: opções' : 'Ativar ' + BIO_NAME);
+  b.title = b.getAttribute('aria-label');
+}
+
+function setLockErr(msg) { const er = $('err'); if (!er) return; er.textContent = msg || ''; er.hidden = !msg; }
+async function applyLockMode(bioMode, pwFocus) {
+  const panel = $('bio-panel'), f = $('f'), back = $('back-bio');
+  if (!panel) return;
+  const showBio = !!BIO && bioMode;
+  panel.hidden = !showBio; f.hidden = showBio;
+  back.hidden = !(BIO && !bioMode);
+  $('bio-go-lbl').textContent = 'Desbloquear com ' + BIO_NAME;
+  panel.querySelector('.bio-ico').innerHTML = FACE_SVG;
+  back.textContent = 'Voltar ao ' + BIO_NAME;
+  const opt = $('bio-opt');
+  if (opt) { opt.hidden = !(BIO_AVAIL && !BIO) || showBio; $('bio-opt-lbl').textContent = 'Ativar ' + BIO_NAME + ' para as próximas entradas'; }
+  if (!showBio && pwFocus) { const i = $('pw'); if (i) try { i.focus(); } catch (e) {} }
+}
+
+async function wrapKeyFromPrf(prfOut, usages) {
+  const hk = await crypto.subtle.importKey('raw', prfOut, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('report-conta-bio-v1') }, hk, { name: 'AES-GCM', length: 256 }, false, usages);
+}
+async function bioGet(credId, prfSalt) {
+  const opt = { challenge: rnd(32), rpId: location.hostname, allowCredentials: [{ id: b64(credId), type: 'public-key' }], userVerification: 'required', timeout: 60000 };
+  if (prfSalt) opt.extensions = { prf: { eval: { first: b64(prfSalt) } } };
+  biometricInProgress = true;
+  try { return await navigator.credentials.get({ publicKey: opt }); }
+  finally { biometricInProgress = false; bioGraceUntil = Date.now() + 1200; hiddenAt = 0; }
+}
+
+async function enableBio() {
+  if (!(BIO_AVAIL || window.PublicKeyCredential)) return;
+  const j = await loadEnc();
+  biometricInProgress = true;
+  try {
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: rnd(32), rp: { id: location.hostname, name: 'Relatório Financeiro' },
+      user: { id: rnd(16), name: 'relatorio', displayName: 'Relatório Financeiro' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+      extensions: { prf: {} }, timeout: 60000 } });
+    if (!cred) throw new Error('nocred');
+    const credId = btoa(String.fromCharCode(...new Uint8Array(cred.rawId)));
+    const prfOn = !!(cred.getClientExtensionResults().prf && cred.getClientExtensionResults().prf.enabled);
+    let cfg = null;
+    if (prfOn && MEM_RAW) {
+      const prfSalt = rnd(32);
+      const asr = await (async () => { biometricInProgress = true; try { return await navigator.credentials.get({ publicKey: { challenge: rnd(32), rpId: location.hostname, allowCredentials: [{ id: cred.rawId, type: 'public-key' }], userVerification: 'required', extensions: { prf: { eval: { first: prfSalt } } }, timeout: 60000 } }); } finally { biometricInProgress = false; } })();
+      const out = asr && asr.getClientExtensionResults().prf && asr.getClientExtensionResults().prf.results && asr.getClientExtensionResults().prf.results.first;
+      if (out) {
+        const wk = await wrapKeyFromPrf(out, ['wrapKey']);
+        const ek = await crypto.subtle.importKey('raw', MEM_RAW, 'AES-GCM', true, ['decrypt']);
+        const iv = rnd(12);
+        const wrapped = await crypto.subtle.wrapKey('raw', ek, wk, { name: 'AES-GCM', iv });
+        cfg = { mode: 'prf', credId, wrappedKey: btoa(String.fromCharCode(...new Uint8Array(wrapped))), iv: btoa(String.fromCharCode(...iv)), prfSalt: btoa(String.fromCharCode(...prfSalt)), saltHex: hex(b64(j.salt)) };
+      }
+    }
+    if (!cfg) {
+      // Fallback: portão biométrico + chave não exportável guardada neste dispositivo
+      let k = null;
+      if (MEM_RAW) k = await crypto.subtle.importKey('raw', MEM_RAW, 'AES-GCM', false, ['decrypt']);
+      else k = await loadSessionKey();
+      if (!k) { alert('Para ativar o ' + BIO_NAME + ', sai e entra outra vez com a password.'); return; }
+      cfg = { mode: 'gate', credId, key: k, saltHex: hex(b64(j.salt)) };
+    }
+    await idbPut(BIO_STORE, 'cfg', cfg);
+    BIO = cfg;
+    await deleteSessionKey();   // com Face ID ativo não há abertura automática pela sessão
+  } catch (e) {
+    if (e && e.name !== 'NotAllowedError' && e.name !== 'AbortError') console.warn('bio', e && e.name);
+  } finally { biometricInProgress = false; bioGraceUntil = Date.now() + 1200; hiddenAt = 0; }
+  hideBioBanner();
+  updateBioUi();
+}
+async function disableBio() {
+  const prev = BIO;
+  await idbDel(BIO_STORE, 'cfg');
+  BIO = null;
+  try {
+    if (MEM_RAW) await saveSessionKey(await crypto.subtle.importKey('raw', MEM_RAW, 'AES-GCM', false, ['decrypt']));
+    else if (prev && prev.key) await saveSessionKey(prev.key);
+  } catch (e) {}
+  updateBioUi();
+}
+
+async function unlockBio() {
+  if (!BIO) return;
+  const btn = $('bio-go'); btn.disabled = true; setLockErr('');
+  try {
+    const j = await loadEnc();
+    if (hex(b64(j.salt)) !== BIO.saltHex) { setLockErr('A chave dos dados mudou. Entra com a password e volta a ativar o ' + BIO_NAME + '.'); await applyLockMode(false); return; }
+    let asr;
+    try { asr = await bioGet(BIO.credId, BIO.mode === 'prf' ? BIO.prfSalt : null); } catch (e) { asr = null; }
+    if (!asr) { setLockErr(BIO_NAME + ' cancelado. Tenta novamente ou usa a password.'); return; }
+    let key = null;
+    if (BIO.mode === 'prf') {
+      const out = asr.getClientExtensionResults().prf && asr.getClientExtensionResults().prf.results && asr.getClientExtensionResults().prf.results.first;
+      if (!out) { setLockErr('Este dispositivo não devolveu a chave do ' + BIO_NAME + '. Usa a password.'); return; }
+      const wk = await wrapKeyFromPrf(out, ['unwrapKey']);
+      try { key = await crypto.subtle.unwrapKey('raw', b64(BIO.wrappedKey), wk, { name: 'AES-GCM', iv: b64(BIO.iv) }, { name: 'AES-GCM' }, true, ['decrypt']); }
+      catch (e) { setLockErr('Não consegui abrir com ' + BIO_NAME + '. Usa a password.'); return; }
+    } else {
+      key = BIO.key;
+    }
+    let D;
+    try { D = await decryptWithKey(key, j); } catch (e) { setLockErr('Não consegui abrir os dados. Usa a password.'); return; }
+    await rememberKey(key);
+    await openReport(D);
+  } finally { btn.disabled = false; }
+}
+
+function lockForBio() {
+  if (!BIO || $('app').hidden) return;
+  hideChartTip();
+  MEM_RAW = null; CUR_D = null;
+  const app = $('app'); app.hidden = true; app.innerHTML = '';
+  document.body.classList.remove('is-open');
+  const lock = $('lock'); lock.hidden = false; lock.removeAttribute('aria-hidden');
+  setLockErr('');
+  applyLockMode(true);
+  syncThemeButtons();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { if (!bioBusy()) hiddenAt = Date.now(); return; }
+  if (bioBusy()) { hiddenAt = 0; return; }
+  if (BIO && hiddenAt && Date.now() - hiddenAt > 5000) lockForBio();
+  hiddenAt = 0;
+});
+addEventListener('pageshow', (e) => { if (e.persisted && BIO && !$('app').hidden) lockForBio(); });
+
+let sheetMode = '';
+function B_relabel() { $('bio-sheet-b').textContent = 'Sim, desativar'; }
+function openBioSheet(mode) {
+  sheetMode = mode;
+  const s = $('bio-sheet'); if (!s) return;
+  const A = $('bio-sheet-a'), B = $('bio-sheet-b');
+  B.hidden = true;
+  if (mode === 'enable') { $('bio-sheet-title').textContent = 'Ativar ' + BIO_NAME; $('bio-sheet-txt').textContent = 'Neste dispositivo, o ' + BIO_NAME + ' vai ser pedido sempre que abrires a app ou voltares a ela. Os outros telemóveis não mudam.'; A.textContent = 'Ativar ' + BIO_NAME; }
+  else { $('bio-sheet-title').textContent = BIO_NAME + ' ativo'; $('bio-sheet-txt').textContent = 'O ' + BIO_NAME + ' está ativo neste dispositivo.'; A.textContent = 'Bloquear agora'; B.hidden = false; B.textContent = 'Desativar ' + BIO_NAME; }
+  s.hidden = false;
+}
+function hideBioBanner() { const b = $('bio-banner'); if (b) b.hidden = true; }
+async function maybeShowBioBanner() {
+  if (BIO || !BIO_AVAIL) return;
+  let d = null; try { d = localStorage.getItem('bio-banner-dismissed'); } catch (e) {}
+  if (d) return;
+  const b = $('bio-banner'); if (!b) return;
+  $('bio-banner-txt').textContent = 'Queres entrar com ' + BIO_NAME + ' nas próximas vezes?';
+  $('bio-banner-yes').textContent = 'Ativar ' + BIO_NAME;
+  b.hidden = false;
+}
+
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest && e.target.closest('button');
+  if (!t) return;
+  if (t.id === 'bio-go') { unlockBio(); }
+  else if (t.id === 'use-pw') { setLockErr(''); applyLockMode(false, true); }
+  else if (t.id === 'back-bio') { setLockErr(''); applyLockMode(true); }
+  else if (t.id === 'bio-btn') {
+    openBioSheet(!BIO ? 'enable' : 'menu');
+  } else if (t.id === 'bio-sheet-cancel') { $('bio-sheet').hidden = true; }
+  else if (t.id === 'bio-sheet-a') { if (sheetMode === 'enable') { $('bio-sheet').hidden = true; enableBio(); } else { $('bio-sheet').hidden = true; lockForBio(); } }
+  else if (t.id === 'bio-sheet-b') { if (sheetMode === 'menu') { sheetMode = 'disable'; $('bio-sheet-title').textContent = 'Desativar ' + BIO_NAME; $('bio-sheet-txt').textContent = 'Voltas a entrar com a password e a sessão de 30 dias.'; B_relabel(); } else if (sheetMode === 'disable') { $('bio-sheet').hidden = true; disableBio(); } }
+  else if (t.id === 'bio-banner-yes') { enableBio(); }
+  else if (t.id === 'bio-banner-no') { hideBioBanner(); try { localStorage.setItem('bio-banner-dismissed', '1'); } catch (x) {} }
+});
+detectBio();

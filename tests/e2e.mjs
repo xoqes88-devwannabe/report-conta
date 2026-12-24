@@ -1,10 +1,10 @@
-// Teste E2E v10.1.0: login, sessão 30 dias, 5 separadores, toggle de comparação, detalhe de categoria, Contas e Sair.
+// Teste E2E v10.2.0: login, sessão 30 dias, 5 separadores, toggle de comparação, detalhe de categoria, Contas e Sair.
 // Uso: APP_PASSWORD=… node tests/e2e.mjs <baseUrl>
 import { spawn } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 const base = process.argv[2] || 'http://localhost:8123/';
 const pw = process.env.APP_PASSWORD; if (!pw) { console.error('falta APP_PASSWORD'); process.exit(2); }
-const shots = '/workspace/gastos-app-screens/v10.1';
+const shots = '/workspace/gastos-app-screens/v10.2';
 mkdirSync(shots, { recursive: true });
 const profile = '/tmp/gastos-e2e-' + Date.now();
 const ch = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=9333', '--user-data-dir=' + profile, '--window-size=390,844', 'about:blank'], { stdio: 'ignore' });
@@ -77,12 +77,12 @@ if (!await waitLock()) fail('login não voltou após reload', await state());
 await typePw(pw);
 const good = await waitOpen();
 if (!good) fail('palavra-passe certa não abriu o relatório', await state());
-if (good.ver !== 'v10.1.0') fail('versão não é v10.1.0', good);
+if (good.ver !== 'v10.2.0') fail('versão não é v10.2.0', good);
 if (good.hasDeck) fail('ainda existe #deck horizontal', good);
 if (good.activeTab !== 'mensal' || good.navOn !== 'mensal') fail('não abriu no separador Mensal', good);
 if (good.hasPw) fail('a palavra-passe aparece no DOM', good);
 if (good.headerTop == null || good.headerTop < 28) fail('título sem safe-area no topo', good);
-console.log('v10.1.0 aberto em Mensal:', JSON.stringify({ ver: good.ver, tabsCount: good.tabsCount, headerTop: good.headerTop }));
+console.log('v10.2.0 aberto em Mensal:', JSON.stringify({ ver: good.ver, tabsCount: good.tabsCount, headerTop: good.headerTop }));
 
 // Testar toggle de comparação em Mensal (Mês anterior -> 2 meses antes -> Média anual)
 await ev(`document.querySelector('#cmp-toggle button[data-cmp="prev2"]').click()`); await sleep(150);
@@ -168,5 +168,82 @@ if (!await waitLock()) fail('Sair não trouxe o login', await state());
 await send('Page.reload');
 if (!await waitLock()) fail('reload após Sair abriu sem palavra-passe', await state());
 console.log('Sair + reload bloqueado ok');
+
+
+// ---------- Face ID (WebAuthn, autenticador virtual CDP) ----------
+await send('WebAuthn.enable', { enableUI: false });
+const va = await send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+if (!va.result || !va.result.authenticatorId) fail('não criou autenticador virtual', va);
+await send('Page.reload');
+if (!await waitLock()) fail('login não apareceu antes do teste Face ID', await state());
+await ev('detectBio()'); await sleep(500);
+const optVis = await ev(`(()=>{const o=document.getElementById('bio-opt');return {vis:!o.hidden, lbl:document.getElementById('bio-opt-lbl').textContent}})()`);
+if (!optVis.vis || !/Ativar .* para as próximas entradas/.test(optVis.lbl)) fail('opção de ativar Face ID não aparece no ecrã de login por password', optVis);
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }); await sleep(300);
+{ const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(shots + '/mobile-lock-password-opcao-faceid.png', Buffer.from(r.result.data, 'base64')); }
+await ev(`document.getElementById('bio-opt-cb').checked = true`);
+await typePw(pw);
+if (!await waitOpen()) fail('login com password falhou antes de ativar Face ID', await state());
+await ev('detectBio()'); await sleep(500);
+const banner = await ev(`(()=>{const b=document.getElementById('bio-banner');return {banner: b && !b.hidden, btn: !document.getElementById('bio-btn').hidden}})()`);
+if (!banner.btn) fail('botão Face ID não aparece no cabeçalho com autenticador de plataforma', banner);
+console.log('Face ID disponível:', JSON.stringify(banner));
+await ev(`window.confirm=()=>true; window.prompt=()=>'2';`);
+const enabled = await waitFor(async () => ev(`(async()=>{const c=await idbGet(BIO_STORE,'cfg');return c?{mode:c.mode,hasWrapped:!!c.wrappedKey,hasKey:!!c.key}:null})()`), 20000);
+if (!enabled) fail('ativar Face ID não guardou configuração');
+const leak = await ev(`(async()=>{const c=await idbGet(BIO_STORE,'cfg');const s=await idbGet(IDB_STORE,'current');return {ls:JSON.stringify(Object.entries(localStorage)),ss:JSON.stringify(Object.entries(sessionStorage)),cfgKeys:Object.keys(c),session:!!s,pwInCfg:JSON.stringify(c, (k,v)=> v instanceof CryptoKey ? '[key]' : v).includes(${JSON.stringify(pw)})}})()`);
+if (leak.pwInCfg || leak.ls.includes(JSON.stringify(pw)) || leak.ss.includes(JSON.stringify(pw))) fail('password guardada em armazenamento', { cfgKeys: leak.cfgKeys });
+if (leak.session) fail('sessão de 30 dias devia ser apagada ao ativar Face ID');
+console.log('opção no login:', JSON.stringify(optVis));
+console.log('Face ID ativado pela opção do login:', JSON.stringify({ mode: enabled.mode, cfgKeys: leak.cfgKeys }));
+
+await send('Page.reload');
+if (!await waitLock()) fail('com Face ID ativo, o reload devia mostrar o ecrã de bloqueio', await state());
+await sleep(800);
+const lockBio = await ev(`({open:document.body.classList.contains('is-open'), bio:!document.getElementById('bio-panel').hidden, formHidden:document.getElementById('f').hidden, lbl:document.getElementById('bio-go-lbl').textContent, err:!document.getElementById('err').hidden})`);
+if (lockBio.open || !lockBio.bio || !lockBio.formHidden || lockBio.err) fail('reload com Face ID fez auto-login ou não mostrou o botão Face ID', lockBio);
+console.log('reload -> ecrã Face ID sem auto-login:', JSON.stringify(lockBio));
+for (const [w, h, n] of [[390, 844, 'mobile-lock-faceid'], [1280, 800, 'desktop-lock-faceid']]) {
+  await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: w < 500 ? 2 : 1, mobile: w < 500 });
+  await sleep(400);
+  const r = await send('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(shots + '/' + n + '.png', Buffer.from(r.result.data, 'base64'));
+}
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+// "Usar password" e voltar
+await ev(`document.getElementById('use-pw').click()`);
+const pwShown = await ev(`!document.getElementById('f').hidden && !document.getElementById('back-bio').hidden`);
+if (!pwShown) fail('«Usar password» não mostrou o formulário');
+await ev(`document.getElementById('back-bio').click()`);
+
+await ev(`document.getElementById('bio-go').click()`);
+if (!await waitOpen()) fail('Desbloquear com Face ID não abriu o relatório', Object.assign(await state(), { err: await ev(`document.getElementById('err').textContent`) }));
+console.log('Desbloquear com Face ID -> relatório aberto');
+await sleep(1500);
+
+// segundo plano > 5 s volta a bloquear; o próprio prompt não bloqueia
+await sleep(1500);
+await ev(`(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>window.__vs||'visible'});window.__vs='hidden';document.dispatchEvent(new Event('visibilitychange'));hiddenAt=Date.now()-6000;window.__vs='visible';document.dispatchEvent(new Event('visibilitychange'));})()`);
+await sleep(400);
+const bg = await ev(`({open:document.body.classList.contains('is-open'), bio:!document.getElementById('bio-panel').hidden, appEmpty:document.getElementById('app').innerHTML===''})`);
+if (bg.open || !bg.bio || !bg.appEmpty) fail('voltar do segundo plano após >5 s não bloqueou', bg);
+await ev(`document.getElementById('bio-go').click()`);
+if (!await waitOpen()) fail('novo desbloqueio Face ID falhou', await state());
+await ev(`(()=>{window.__vs='hidden';document.dispatchEvent(new Event('visibilitychange'));hiddenAt=Date.now()-6000;biometricInProgress=true;window.__vs='visible';document.dispatchEvent(new Event('visibilitychange'));biometricInProgress=false;})()`);
+await sleep(300);
+if (!(await state()).isOpen) fail('o prompt biométrico voltou a bloquear a app');
+console.log('bloqueio ao voltar do segundo plano (>5 s) e proteção do prompt ok');
+
+// desativar
+await ev(`document.getElementById('bio-btn').click()`); await sleep(300);
+await ev(`document.getElementById('bio-sheet-b').click()`); await sleep(200);
+await ev(`document.getElementById('bio-sheet-b').click()`); await sleep(500);
+const dis = await ev(`(async()=>!(await idbGet(BIO_STORE,'cfg')))()`);
+if (!dis) fail('desativar Face ID não removeu a configuração');
+await send('Page.reload');
+if (!await waitOpen()) fail('depois de desativar Face ID, devia voltar à sessão normal de 30 dias', await state());
+console.log('Face ID desativado -> sessão normal ok');
+await ev(`document.getElementById('out').click()`);
+if (!await waitLock()) fail('Sair final falhou');
 
 ws.close(); ch.kill(); process.exit(0);
