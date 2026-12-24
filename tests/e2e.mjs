@@ -1,4 +1,4 @@
-// Teste E2E v10.2.0: login, sessão 30 dias, 5 separadores, toggle de comparação, detalhe de categoria, Contas e Sair.
+// Teste E2E v10.2.1: login, sessão 30 dias, 5 separadores, toggle de comparação, detalhe de categoria, Contas e Sair.
 // Uso: APP_PASSWORD=… node tests/e2e.mjs <baseUrl>
 import { spawn } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -77,12 +77,12 @@ if (!await waitLock()) fail('login não voltou após reload', await state());
 await typePw(pw);
 const good = await waitOpen();
 if (!good) fail('palavra-passe certa não abriu o relatório', await state());
-if (good.ver !== 'v10.2.0') fail('versão não é v10.2.0', good);
+if (good.ver !== 'v10.2.1') fail('versão não é v10.2.1', good);
 if (good.hasDeck) fail('ainda existe #deck horizontal', good);
 if (good.activeTab !== 'mensal' || good.navOn !== 'mensal') fail('não abriu no separador Mensal', good);
 if (good.hasPw) fail('a palavra-passe aparece no DOM', good);
 if (good.headerTop == null || good.headerTop < 28) fail('título sem safe-area no topo', good);
-console.log('v10.2.0 aberto em Mensal:', JSON.stringify({ ver: good.ver, tabsCount: good.tabsCount, headerTop: good.headerTop }));
+console.log('v10.2.1 aberto em Mensal:', JSON.stringify({ ver: good.ver, tabsCount: good.tabsCount, headerTop: good.headerTop }));
 
 // Testar toggle de comparação em Mensal (Mês anterior -> 2 meses antes -> Média anual)
 await ev(`document.querySelector('#cmp-toggle button[data-cmp="prev2"]').click()`); await sleep(150);
@@ -198,7 +198,12 @@ console.log('opção no login:', JSON.stringify(optVis));
 console.log('Face ID ativado pela opção do login:', JSON.stringify({ mode: enabled.mode, cfgKeys: leak.cfgKeys }));
 
 await send('Page.reload');
-if (!await waitLock()) fail('com Face ID ativo, o reload devia mostrar o ecrã de bloqueio', await state());
+if (!await waitOpen()) fail('reload dentro da janela de 1 h devia entrar direto sem pedir Face ID', await state());
+console.log('reload dentro de 1 h -> entra direto ok');
+// expirar a janela de 1 h
+await ev(`(async()=>{const r=await idbGet(IDB_STORE,'bio1h');r.expiresAt=Date.now()-1000;await idbPut(IDB_STORE,'bio1h',r);})()`);
+await send('Page.reload');
+if (!await waitLock()) fail('com a janela de 1 h expirada, o reload devia mostrar o ecrã de Face ID', await state());
 await sleep(800);
 const lockBio = await ev(`({open:document.body.classList.contains('is-open'), bio:!document.getElementById('bio-panel').hidden, formHidden:document.getElementById('f').hidden, lbl:document.getElementById('bio-go-lbl').textContent, err:!document.getElementById('err').hidden})`);
 if (lockBio.open || !lockBio.bio || !lockBio.formHidden || lockBio.err) fail('reload com Face ID fez auto-login ou não mostrou o botão Face ID', lockBio);
@@ -219,9 +224,28 @@ await ev(`document.getElementById('back-bio').click()`);
 await ev(`document.getElementById('bio-go').click()`);
 if (!await waitOpen()) fail('Desbloquear com Face ID não abriu o relatório', Object.assign(await state(), { err: await ev(`document.getElementById('err').textContent`) }));
 console.log('Desbloquear com Face ID -> relatório aberto');
+// segundo plano dentro da hora: mantém aberta
+await sleep(1500);
+await ev(`(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>window.__vs||'visible'});window.__vs='hidden';document.dispatchEvent(new Event('visibilitychange'));hiddenAt=Date.now()-6000;window.__vs='visible';document.dispatchEvent(new Event('visibilitychange'));})()`);
+await sleep(400);
+if (!(await state()).isOpen) fail('dentro da janela de 1 h, voltar do segundo plano não devia bloquear', await state());
+console.log('segundo plano dentro de 1 h -> mantém aberta ok');
+// «Bloquear agora» dentro da hora bloqueia já
+await ev(`document.getElementById('bio-btn').click()`); await sleep(300);
+await ev(`document.getElementById('bio-sheet-a').click()`); await sleep(500);
+const manual = await ev(`(async()=>({open:document.body.classList.contains('is-open'), bio:!document.getElementById('bio-panel').hidden, grace:!!(await idbGet(IDB_STORE,'bio1h'))}))()`);
+if (manual.open || !manual.bio || manual.grace) fail('«Bloquear agora» não bloqueou de imediato ou não apagou a sessão de 1 h', manual);
+await send('Page.reload');
+if (!await waitLock()) fail('depois de «Bloquear agora», o reload não devia entrar sozinho', await state());
+await sleep(500);
+if (!(await ev(`!document.getElementById('bio-panel').hidden`))) fail('depois de «Bloquear agora» devia pedir Face ID');
+await ev(`document.getElementById('bio-go').click()`);
+if (!await waitOpen()) fail('desbloqueio Face ID após bloqueio manual falhou', await state());
+console.log('«Bloquear agora» dentro de 1 h -> bloqueia já e pede Face ID ok');
 await sleep(1500);
 
 // segundo plano > 5 s volta a bloquear; o próprio prompt não bloqueia
+await ev(`bioUnlockedUntil = Date.now() - 1000`);
 await sleep(1500);
 await ev(`(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>window.__vs||'visible'});window.__vs='hidden';document.dispatchEvent(new Event('visibilitychange'));hiddenAt=Date.now()-6000;window.__vs='visible';document.dispatchEvent(new Event('visibilitychange'));})()`);
 await sleep(400);

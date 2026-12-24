@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const APP_VER = 'v10.2.0';
+const APP_VER = 'v10.2.1';
 const NB = '\u00A0';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const eur = (n) => { const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
@@ -57,6 +57,25 @@ async function loadSessionKey() {
     return rec.key;
   } catch (e) { return null; }
 }
+const BIO_GRACE_MS = 60 * 60 * 1000;
+let bioUnlockedUntil = 0;
+async function saveBioGrace(key, saltHex) {
+  bioUnlockedUntil = Date.now() + BIO_GRACE_MS;
+  try {
+    const k = key.extractable ? await nonExtractable(key) : key;
+    await idbPut(IDB_STORE, 'bio1h', { key: k, expiresAt: bioUnlockedUntil, saltHex });
+  } catch (e) {}
+}
+async function loadBioGrace(j) {
+  try {
+    const rec = await idbGet(IDB_STORE, 'bio1h');
+    if (!rec || !rec.key || !(rec.expiresAt > Date.now()) || rec.saltHex !== hex(b64(j.salt))) { await idbDel(IDB_STORE, 'bio1h'); return null; }
+    bioUnlockedUntil = rec.expiresAt;
+    return rec.key;
+  } catch (e) { return null; }
+}
+async function clearBioGrace() { bioUnlockedUntil = 0; try { await idbDel(IDB_STORE, 'bio1h'); } catch (e) {} }
+
 async function deleteSessionKey() {
   try {
     const db = await openSessionDb();
@@ -1096,6 +1115,7 @@ async function openReport(D) {
 async function lockAgain() {
   hideChartTip();
   await deleteSessionKey();
+  await clearBioGrace();
   MEM_RAW = null; CUR_D = null;
   const app = $('app');
   app.hidden = true;
@@ -1132,11 +1152,12 @@ $('f').addEventListener('submit', async (e) => {
     let out;
     try { out = await deriveAndDecrypt($('pw').value, j); } catch (x) { er.textContent = 'Palavra-passe errada.'; er.hidden = false; return; }
     await rememberKey(out.key);
-    try { await saveSessionKey(await nonExtractable(out.key)); } catch (x) {}
+    if (BIO) await saveBioGrace(out.key, hex(b64(j.salt)));
+    else try { await saveSessionKey(await nonExtractable(out.key)); } catch (x) {}
     const fromPw = true;
     await openReport(out.D);
     const wantBio = fromPw && !BIO && BIO_AVAIL && $('bio-opt-cb') && $('bio-opt-cb').checked;
-    if (wantBio) { await enableBio(); if (!BIO) maybeShowBioBanner(); }
+    if (wantBio) { await enableBio(); if (BIO) await saveBioGrace(out.key, hex(b64(j.salt))); else maybeShowBioBanner(); }
     else if (fromPw) maybeShowBioBanner();
   } catch (x) { er.textContent = 'Não consegui carregar os dados. Tenta de novo.'; er.hidden = false; }
   finally { b.disabled = false; b.textContent = 'Abrir'; }
@@ -1264,7 +1285,14 @@ if ('serviceWorker' in navigator) {
 // ---------- Boot ----------
 (async () => {
   BIO = await bioLoad();
-  if (BIO) { showLock(); await applyLockMode(true); return; }   // Face ID ativo: nunca abre sozinho
+  if (BIO) {   // Face ID ativo: abre sozinho só dentro de 1 h desde o último desbloqueio
+    try {
+      const j = await loadEnc();
+      const k = await loadBioGrace(j);
+      if (k) { const D = await decryptWithKey(k, j); await rememberKey(k); await openReport(D); return; }
+    } catch (e) { await clearBioGrace(); }
+    showLock(); await applyLockMode(true); return;
+  }
   try {
     const key = await loadSessionKey();
     if (key) {
@@ -1374,7 +1402,8 @@ async function enableBio() {
     }
     await idbPut(BIO_STORE, 'cfg', cfg);
     BIO = cfg;
-    await deleteSessionKey();   // com Face ID ativo não há abertura automática pela sessão
+    await deleteSessionKey();
+    if (!$('app').hidden) { try { const gk = MEM_RAW ? await crypto.subtle.importKey('raw', MEM_RAW, 'AES-GCM', false, ['decrypt']) : cfg.key; if (gk) await saveBioGrace(gk, cfg.saltHex); } catch (e) {} }   // com Face ID ativo não há abertura automática pela sessão
   } catch (e) {
     if (e && e.name !== 'NotAllowedError' && e.name !== 'AbortError') console.warn('bio', e && e.name);
   } finally { biometricInProgress = false; bioGraceUntil = Date.now() + 1200; hiddenAt = 0; }
@@ -1385,6 +1414,7 @@ async function disableBio() {
   const prev = BIO;
   await idbDel(BIO_STORE, 'cfg');
   BIO = null;
+  await clearBioGrace();
   try {
     if (MEM_RAW) await saveSessionKey(await crypto.subtle.importKey('raw', MEM_RAW, 'AES-GCM', false, ['decrypt']));
     else if (prev && prev.key) await saveSessionKey(prev.key);
@@ -1414,12 +1444,14 @@ async function unlockBio() {
     let D;
     try { D = await decryptWithKey(key, j); } catch (e) { setLockErr('Não consegui abrir os dados. Usa a password.'); return; }
     await rememberKey(key);
+    await saveBioGrace(key, BIO.saltHex);
     await openReport(D);
   } finally { btn.disabled = false; }
 }
 
 function lockForBio() {
   if (!BIO || $('app').hidden) return;
+  clearBioGrace();
   hideChartTip();
   MEM_RAW = null; CUR_D = null;
   const app = $('app'); app.hidden = true; app.innerHTML = '';
@@ -1432,10 +1464,10 @@ function lockForBio() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { if (!bioBusy()) hiddenAt = Date.now(); return; }
   if (bioBusy()) { hiddenAt = 0; return; }
-  if (BIO && hiddenAt && Date.now() - hiddenAt > 5000) lockForBio();
+  if (BIO && hiddenAt && Date.now() >= bioUnlockedUntil) lockForBio();
   hiddenAt = 0;
 });
-addEventListener('pageshow', (e) => { if (e.persisted && BIO && !$('app').hidden) lockForBio(); });
+addEventListener('pageshow', (e) => { if (e.persisted && BIO && !$('app').hidden && Date.now() >= bioUnlockedUntil) lockForBio(); });
 
 let sheetMode = '';
 function B_relabel() { $('bio-sheet-b').textContent = 'Sim, desativar'; }
@@ -1444,7 +1476,7 @@ function openBioSheet(mode) {
   const s = $('bio-sheet'); if (!s) return;
   const A = $('bio-sheet-a'), B = $('bio-sheet-b');
   B.hidden = true;
-  if (mode === 'enable') { $('bio-sheet-title').textContent = 'Ativar ' + BIO_NAME; $('bio-sheet-txt').textContent = 'Neste dispositivo, o ' + BIO_NAME + ' vai ser pedido sempre que abrires a app ou voltares a ela. Os outros telemóveis não mudam.'; A.textContent = 'Ativar ' + BIO_NAME; }
+  if (mode === 'enable') { $('bio-sheet-title').textContent = 'Ativar ' + BIO_NAME; $('bio-sheet-txt').textContent = 'Neste dispositivo, o ' + BIO_NAME + ' é pedido ao abrir a app quando passou mais de 1 h desde o último desbloqueio. Os outros telemóveis não mudam.'; A.textContent = 'Ativar ' + BIO_NAME; }
   else { $('bio-sheet-title').textContent = BIO_NAME + ' ativo'; $('bio-sheet-txt').textContent = 'O ' + BIO_NAME + ' está ativo neste dispositivo.'; A.textContent = 'Bloquear agora'; B.hidden = false; B.textContent = 'Desativar ' + BIO_NAME; }
   s.hidden = false;
 }
