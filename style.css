@@ -210,7 +210,7 @@ html.wide .metrics{grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:
 .kv-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:13px}
 .kv-row span{color:var(--ink2);min-width:0;overflow-wrap:anywhere}
 .kv-row strong{color:var(--ink);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
-.spark{display:grid;grid-template-columns:repeat(11,1fr);gap:3px;align-items:end;height:44px;padding-top:4px}
+.spark{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;align-items:end;height:44px;padding-top:4px}
 .spark-col{display:flex;flex-direction:column;align-items:center;gap:2px;height:100%;justify-content:flex-end}
 .spark-bar{width:100%;border-radius:3px 3px 1px 1px;background:var(--bar-alt);min-height:2px}
 .spark-col.cur .spark-bar{background:var(--g)}
