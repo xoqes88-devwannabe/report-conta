@@ -1,16 +1,22 @@
-// Uso: APP_PASSWORD=... node encrypt.mjs [--new-salt] <data.json> <data.enc.json>
+// Uso:
+//   APP_PASSWORD=... node encrypt.mjs <data.json> <data.enc.json>
+//   APP_PASSWORD=... node encrypt.mjs --change-password <data.json> <data.enc.json>
 // AES-256-GCM, chave via PBKDF2-SHA256 (600k iterações).
 // Por defeito reutiliza o salt e as iterações do data.enc.json já existente
 // (a chave guardada no telemóvel continua a servir). Só gera um IV novo.
-// --new-salt: salt novo (usar quando a palavra-passe muda).
+// --change-password (ou o alias --new-salt): salt novo. Obrigatório quando a
+// palavra-passe muda; a sessão de 30 dias e o Face ID deixam de servir.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { webcrypto as c } from 'node:crypto';
 const args = process.argv.slice(2);
-const forceNew = args.includes('--new-salt');
-const rest = args.filter((a) => a !== '--new-salt');
+const forceNew = args.includes('--new-salt') || args.includes('--change-password');
+const rest = args.filter((a) => a !== '--new-salt' && a !== '--change-password');
 const [inp, out] = rest;
 const pw = process.env.APP_PASSWORD;
-if (!pw || !inp || !out) { console.error('Faltam APP_PASSWORD (env) ou argumentos [--new-salt] <data.json> <data.enc.json>'); process.exit(2); }
+if (!pw || !inp || !out) {
+  console.error('Faltam APP_PASSWORD (env) ou argumentos [--change-password] <data.json> <data.enc.json>');
+  process.exit(2);
+}
 const ITER0 = 600000;
 const b64 = (u) => Buffer.from(u).toString('base64');
 const unb = (s) => new Uint8Array(Buffer.from(s, 'base64'));
@@ -28,4 +34,8 @@ const key = await c.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, h
 const plain = new TextEncoder().encode(JSON.stringify(JSON.parse(readFileSync(inp, 'utf8'))));
 const ct = await c.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain);
 writeFileSync(out, JSON.stringify({ v: 1, kdf: 'PBKDF2-SHA256', iter, salt: b64(salt), iv: b64(iv), ct: b64(new Uint8Array(ct)) }));
-console.log('OK: ' + out + ' (' + ct.byteLength + ' bytes cifrados, ' + (reused ? 'salt reutilizado' : 'salt novo') + ')');
+if (reused) {
+  console.log('OK: ' + out + ' (' + ct.byteLength + ' bytes cifrados, salt reutilizado). Se a palavra-passe mudou, volta a correr com --change-password.');
+} else {
+  console.log('OK: ' + out + ' (' + ct.byteLength + ' bytes cifrados, salt novo)');
+}

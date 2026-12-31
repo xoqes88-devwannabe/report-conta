@@ -1,18 +1,106 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const APP_VER = 'v10.2.1';
+const APP_VER = 'v10.3.0';
 const NB = '\u00A0';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const eur = (n) => { const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
-const eur0 = (n) => (n < 0 ? '−' : '') + Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, NB) + NB + '€';
+const finite = (n) => (Number.isFinite(n) ? n : 0);
+const eur = (n) => { n = finite(n); const p = Math.abs(n).toFixed(2).split('.'); return (n < 0 ? '−' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, NB) + ',' + p[1] + NB + '€'; };
+const eur0 = (n) => { n = finite(n); return (n < 0 ? '−' : '') + Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, NB) + NB + '€'; };
 const sgn = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + eur(Math.abs(n));
 const sgn0 = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + eur0(Math.abs(n));
-const pct = (n) => n.toFixed(1).replace('.', ',') + '%';
+const pct = (n) => finite(n).toFixed(1).replace('.', ',') + '%';
 const sum = (a) => a.reduce((x, y) => x + y, 0);
-const r2 = (n) => Math.round(n * 100) / 100;
+const r2 = (n) => Math.round(finite(n) * 100) / 100;
+const avg = (tot, n) => (n > 0 ? tot / n : 0);
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 const MONTHS_FULL = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const MONTHS_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const MONTH_ALIAS = {
+  jan: 0, janeiro: 0, fev: 1, fevereiro: 1, mar: 2, marco: 2, março: 2, abr: 3, abril: 3,
+  mai: 4, maio: 4, jun: 5, junho: 5, jul: 6, julho: 6, ago: 7, agosto: 7, set: 8, setembro: 8,
+  out: 9, outubro: 9, nov: 10, novembro: 10, dez: 11, dezembro: 11
+};
+
+function foldMonth(s) {
+  return String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+function parseMonthLabel(lbl) {
+  const raw = String(lbl || '').trim();
+  const iso = raw.match(/^(20\d{2})-(\d{2})$/);
+  if (iso) return { year: +iso[1], month: +iso[2] - 1 };
+  const named = raw.match(/^([A-Za-zçÇãõáéíóúâêô.]+)\s*(20\d{2})?$/);
+  if (named) {
+    const key = foldMonth(named[1]).replace(/\.$/, '');
+    if (MONTH_ALIAS[key] != null) return { year: named[2] ? +named[2] : null, month: MONTH_ALIAS[key] };
+  }
+  return null;
+}
+function addMonths(ym, k) {
+  let m = ym.month + k, y = ym.year;
+  while (m > 11) { m -= 12; y += 1; }
+  while (m < 0) { m += 12; y -= 1; }
+  return { year: y, month: m };
+}
+function inferMonthSeries(D) {
+  if (D._ym && D._ym.length === D.months.length) return D._ym;
+  const n = D.months.length;
+  if (Array.isArray(D.monthKeys) && D.monthKeys.length === n) {
+    D._ym = D.monthKeys.map((k) => {
+      const p = parseMonthLabel(k) || { year: 2026, month: 0 };
+      return { year: p.year || 2026, month: p.month };
+    });
+    return D._ym;
+  }
+  const period = String(D.period || '');
+  const years = [...period.matchAll(/(20\d{2})/g)].map((x) => +x[1]);
+  const first = parseMonthLabel(D.months[0]) || {};
+  let year = first.year || years[0] || 2026;
+  let month = first.month;
+  if (month == null) {
+    const pm = foldMonth(period).match(/(jan(?:eiro)?|fev(?:ereiro)?|mar(?:co)?|abr(?:il)?|mai(?:o)?|jun(?:ho)?|jul(?:ho)?|ago(?:sto)?|set(?:embro)?|out(?:ubro)?|nov(?:embro)?|dez(?:embro)?)/);
+    month = pm && MONTH_ALIAS[pm[1]] != null ? MONTH_ALIAS[pm[1]] : 0;
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const labeled = parseMonthLabel(D.months[i]);
+    if (labeled && labeled.year) out.push({ year: labeled.year, month: labeled.month });
+    else if (labeled && labeled.month != null && i === 0) out.push({ year, month: labeled.month });
+    else out.push({ year, month });
+    const cur = out[i];
+    const next = addMonths(cur, 1);
+    year = next.year;
+    month = next.month;
+  }
+  D._ym = out;
+  return out;
+}
+function monthYM(D, i) { return inferMonthSeries(D)[i] || { year: 2026, month: 0 }; }
+function monthFullLabel(D, i) {
+  const ym = monthYM(D, i);
+  return MONTHS_FULL[ym.month] + ' ' + ym.year;
+}
+function monthShortLabel(D, i) {
+  const ym = monthYM(D, i);
+  const base = D.months[i] || MONTHS_SHORT[ym.month];
+  const years = new Set(inferMonthSeries(D).map((x) => x.year));
+  return years.size > 1 ? (String(base).slice(0, 3) + ' ' + String(ym.year).slice(2)) : base;
+}
+function periodLabel(D) {
+  if (D.period) return D.period;
+  const n = D.months.length;
+  return n ? (monthShortLabel(D, 0) + '–' + monthShortLabel(D, n - 1)) : '';
+}
+function parseBiggestDate(s) {
+  const t = String(s || '').trim();
+  let m = t.match(/^(20\d{2})-(\d{2})-(\d{2})/);
+  if (m) return { year: +m[1], month: +m[2] - 1, day: +m[3] };
+  m = t.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/);
+  if (!m) return null;
+  let year = m[3] ? +m[3] : null;
+  if (year != null && year < 100) year += 2000;
+  return { day: +m[1], month: +m[2] - 1, year };
+}
 
 // ---------- Cifra e Sessão IndexedDB (30 dias) ----------
 async function decryptWithKey(key, j) {
@@ -65,6 +153,7 @@ async function saveBioGrace(key, saltHex) {
     const k = key.extractable ? await nonExtractable(key) : key;
     await idbPut(IDB_STORE, 'bio1h', { key: k, expiresAt: bioUnlockedUntil, saltHex });
   } catch (e) {}
+  scheduleBioLock();
 }
 async function loadBioGrace(j) {
   try {
@@ -74,7 +163,7 @@ async function loadBioGrace(j) {
     return rec.key;
   } catch (e) { return null; }
 }
-async function clearBioGrace() { bioUnlockedUntil = 0; try { await idbDel(IDB_STORE, 'bio1h'); } catch (e) {} }
+async function clearBioGrace() { bioUnlockedUntil = 0; clearTimeout(bioLockTimer); try { await idbDel(IDB_STORE, 'bio1h'); } catch (e) {} }
 
 async function deleteSessionKey() {
   try {
@@ -88,11 +177,18 @@ async function deleteSessionKey() {
   } catch (e) {}
 }
 
+let ENC_JSON = null;
 async function loadEnc() {
-  const res = await fetch('data.enc.json');
-  if (!res.ok) throw new Error('net');
-  return res.json();
+  const res = await fetch('data.enc.json', { cache: 'no-cache' });
+  if (!res.ok) {
+    const err = new Error('net');
+    err.code = 'net';
+    throw err;
+  }
+  ENC_JSON = await res.json();
+  return ENC_JSON;
 }
+function isNetErr(e) { return !!(e && (e.code === 'net' || e.message === 'net')); }
 
 // ---------- Ícones SVG Minimalistas ----------
 const ICONS = {
@@ -249,8 +345,56 @@ function getFixedMonth(D, m) {
 }
 
 function getMonthBiggest(D, m) {
-  const mm = String(m + 1).padStart(2, '0');
-  return (D.biggest || []).filter((b) => b[0].slice(3, 5) === mm && !/crédito/i.test(b[2]));
+  const ym = monthYM(D, m);
+  const series = inferMonthSeries(D);
+  const sameMonth = series.filter((x) => x.month === ym.month);
+  return (D.biggest || []).filter((b) => {
+    if (/crédito/i.test(b[2])) return false;
+    const d = parseBiggestDate(b[0]);
+    if (!d || d.month !== ym.month) return false;
+    if (d.year != null) return d.year === ym.year;
+    if (sameMonth.length <= 1) return true;
+    return sameMonth[0].year === ym.year;
+  });
+}
+
+function sumFixedCats(D, withSub) {
+  const idxCasa = D.heatRows.indexOf('Casa e contas');
+  const idxEdu = D.heatRows.indexOf('Educação e infância');
+  const idxSub = D.heatRows.indexOf('Subscrições');
+  let t = 0;
+  for (let m = 0; m < D.months.length; m++) {
+    t += (idxCasa >= 0 ? D.heatVals[idxCasa][m] : 0) + (idxEdu >= 0 ? D.heatVals[idxEdu][m] : 0);
+    if (withSub) t += (idxSub >= 0 ? D.heatVals[idxSub][m] : 0);
+  }
+  return r2(t);
+}
+function seriesClose(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let d = 0, s = 0;
+  for (let i = 0; i < a.length; i++) { d += Math.abs((a[i] || 0) - (b[i] || 0)); s += Math.abs(a[i] || 0) + Math.abs(b[i] || 0); }
+  return d <= Math.max(1, s * 0.08);
+}
+function nosInsideFixedCats(D) {
+  const N = D.nos, B = D.subs;
+  if (!N || !N.m) return false;
+  const idxSub = D.heatRows.indexOf('Subscrições');
+  const sub = idxSub >= 0 ? D.heatVals[idxSub] : null;
+  const subOnly = D.months.map((_, i) => r2(((B && B.mRevolut && B.mRevolut[i]) || 0) + ((B && B.mActivo && B.mActivo[i]) || 0)));
+  const subPlus = D.months.map((_, i) => r2(subOnly[i] + (N.m[i] || 0)));
+  return !!(sub && seriesClose(sub, subPlus) && !seriesClose(sub, subOnly));
+}
+function fixedBaseMensal(D) {
+  const n = D.months.length || 1;
+  const B = D.subs, N = D.nos;
+  const withSub = sumFixedCats(D, true);
+  const withoutSub = sumFixedCats(D, false);
+  const tf = D.totalFixed || 0;
+  const includesSubs = Math.abs(tf - withSub) <= Math.abs(tf - withoutSub);
+  let base = includesSubs ? avg(tf || withSub, n) : avg(tf || withoutSub, n);
+  if (!includesSubs && B) base += B.porMesEstimado || 0;
+  if (N && !nosInsideFixedCats(D)) base += N.mediaMensal || 0;
+  return r2(base);
 }
 
 function catDetailHtml(D, catName, m, cmpIdx, vals) {
@@ -315,14 +459,14 @@ function catDetailHtml(D, catName, m, cmpIdx, vals) {
   const refs = (refMap[catName] || []).map((k) => D.merchants.find((x) => x[0].includes(k))).filter(Boolean);
 
   const maxV = Math.max(...vals, 1);
-  const spark = `<div class="spark" aria-label="Evolução anual de ${esc(catName)}">${vals.map((v, i) => {
+    const spark = `<div class="spark" aria-label="Evolução anual de ${esc(catName)}">${vals.map((v, i) => {
     const h = Math.max(4, Math.round((v / maxV) * 32));
     const cls = i === m ? ' cur' : (i === cmpIdx ? ' cmp' : '');
-    return `<div class="spark-col${cls}" title="${esc(M[i])}: ${eur(v)}"><div class="spark-bar" style="height:${h}px"></div><span>${esc(M[i].slice(0, 1))}</span></div>`;
+    return `<div class="spark-col${cls}" title="${esc(monthFullLabel(D, i))}: ${eur(v)}"><div class="spark-bar" style="height:${h}px"></div><span>${esc(String(monthShortLabel(D, i)).slice(0, 1))}</span></div>`;
   }).join('')}</div>`;
 
   return `<div class="cat-detail">
-    <div><h4>Detalhe em ${esc(MONTHS_FULL[m])}</h4>
+    <div><h4>Detalhe em ${esc(monthFullLabel(D, m))}</h4>
       <div class="kv-list">${lines.length ? lines.map((l) => `<div class="kv-row"><span>${esc(l[0])}</span><strong>${esc(l[1])}</strong></div>`).join('') : `<div class="kv-row"><span>Total na categoria</span><strong>${eur(vals[m])}</strong></div>`}</div>
     </div>
     ${refs.length ? `<div><h4>Principais comerciantes no ano</h4><div class="kv-list">${refs.map((r) => `<div class="kv-row"><span>${esc(r[0])} (${r[2]} pag.)</span><strong>${eur(r[1])}</strong></div>`).join('')}</div></div>` : ''}
@@ -336,7 +480,7 @@ function buildMensalHtml(D) {
   const cmpIdx = mode === 'prev1' ? m - 1 : mode === 'prev2' ? m - 2 : -1;
   const isAvg = mode === 'avg';
   const hasCmp = isAvg || cmpIdx >= 0;
-  const cmpLabel = isAvg ? 'média anual' : (cmpIdx >= 0 ? MONTHS_FULL[cmpIdx].toLowerCase() : (mode === 'prev1' ? 'sem mês anterior' : 'sem 2 meses antes'));
+  const cmpLabel = isAvg ? 'média anual' : (cmpIdx >= 0 ? monthFullLabel(D, cmpIdx).toLowerCase() : (mode === 'prev1' ? 'sem mês anterior' : 'sem 2 meses antes'));
 
   const curTot = D.spendEx[m];
   const cmpTot = isAvg ? r2(D.totalEx / n) : (cmpIdx >= 0 ? D.spendEx[cmpIdx] : 0);
@@ -405,7 +549,7 @@ function buildMensalHtml(D) {
       return;
     }
     const bigNote = getMonthBiggest(D, m).find((b) => (c.name === 'Outros e pontuais' ? /seguro|transf|imposto|lazer/i.test(b[2]) : b[2].toLowerCase().includes(c.name.toLowerCase().slice(0, 5))));
-    addDrv(c.name, bigNote ? `Inclui ${bigNote[1]} (${eur(bigNote[3])})` : `Categoria em ${MONTHS_FULL[m]}`, c.cur, c.cmp);
+    addDrv(c.name, bigNote ? `Inclui ${bigNote[1]} (${eur(bigNote[3])})` : `Categoria em ${monthFullLabel(D, m)}`, c.cur, c.cmp);
   });
   drivers.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
   const topDrivers = drivers.slice(0, 5);
@@ -423,7 +567,7 @@ function buildMensalHtml(D) {
   <div class="ctrl-bar full">
     <div class="month-nav" aria-label="Selecionar mês">
       <button type="button" id="m-prev" ${m === 0 ? 'disabled' : ''} aria-label="Mês anterior">‹</button>
-      <select id="month-sel" aria-label="Mês">${M.map((lbl, i) => `<option value="${i}"${i === m ? ' selected' : ''}>${esc(MONTHS_FULL[i])} 2026</option>`).join('')}</select>
+      <select id="month-sel" aria-label="Mês">${M.map((lbl, i) => `<option value="${i}"${i === m ? ' selected' : ''}>${esc(monthFullLabel(D, i))}</option>`).join('')}</select>
       <button type="button" id="m-next" ${m === n - 1 ? 'disabled' : ''} aria-label="Mês seguinte">›</button>
     </div>
     <div class="seg-ctrl" id="cmp-toggle" role="tablist" aria-label="Comparar com">
@@ -433,7 +577,7 @@ function buildMensalHtml(D) {
     </div>
   </div>
 
-  ${!hasCmp ? `<div class="callout full">Em <b>${esc(MONTHS_FULL[m])}</b> não há dados de <b>${esc(mode === 'prev1' ? 'mês anterior' : '2 meses antes')}</b>. Podes comparar com a <b>Média anual</b> acima.</div>` : ''}
+  ${!hasCmp ? `<div class="callout full">Em <b>${esc(monthFullLabel(D, m))}</b> não há dados de <b>${esc(mode === 'prev1' ? 'mês anterior' : '2 meses antes')}</b>. Podes comparar com a <b>Média anual</b> acima.</div>` : ''}
 
   <div class="metrics full">
     <div class="m">
@@ -491,7 +635,7 @@ function buildMensalHtml(D) {
   <div class="card">
     <div class="card-head">
       <h3>${hasCmp ? 'O que explica o desvio' : 'Maiores gastos do mês'}</h3>
-      <small>${hasCmp ? `Top 5 contributos face a ${esc(cmpLabel)}` : `Top 5 em ${esc(MONTHS_FULL[m])}`}</small>
+      <small>${hasCmp ? `Top 5 contributos face a ${esc(cmpLabel)}` : `Top 5 em ${esc(monthFullLabel(D, m))}`}</small>
     </div>
     <div class="drv-list">
       ${topDrivers.map((d) => `<div class="drv-item">
@@ -502,7 +646,7 @@ function buildMensalHtml(D) {
         <div class="drv-val">${hasCmp ? deltaBadge(d.curV, d.cmpV, { round: true }) : `<strong>${eur(d.curV)}</strong>`}</div>
       </div>`).join('')}
     </div>
-    <h3 style="margin:16px 0 8px">Gasto por conta em ${esc(MONTHS_FULL[m])}</h3>
+    <h3 style="margin:16px 0 8px">Gasto por conta em ${esc(monthFullLabel(D, m))}</h3>
     <div class="kv-list" id="gasto-conta">
       ${srcRows.map((s) => `<div class="kv-row"><span><span class="tag ${s[2]}">${esc(s[0])}</span>${s[3] ? `<br><small class="sub-lbl">${esc(s[3])}</small>` : ''}</span><strong>${eur(s[1])} · ${pct(s[1] / (curTot || 1) * 100)}</strong></div>`).join('')}
     </div>
@@ -512,9 +656,9 @@ function buildMensalHtml(D) {
 
 // ---------- Renderização: Separador 2 — ANUAL (YTD) ----------
 function buildAnualHtml(D) {
-  const M = D.months, n = M.length;
-  const spend = M.map((_, i) => D.spendEx[i] + D.credit[i]);
-  const totAll = sum(spend), avgM = D.totalEx / n;
+  const M = D.months.map((_, i) => monthShortLabel(D, i)), n = D.months.length;
+  const spend = D.months.map((_, i) => D.spendEx[i] + D.credit[i]);
+  const totAll = sum(spend), avgM = avg(D.totalEx, n);
   const hiI = D.spendEx.indexOf(Math.max(...D.spendEx));
   const loI = D.spendEx.indexOf(Math.min(...D.spendEx));
   const fixPctY = D.totalFixed / D.totalEx * 100;
@@ -529,10 +673,10 @@ function buildAnualHtml(D) {
   );
 
   return `
-  <div class="sec-head full"><h2>Resumo Anual (YTD)</h2><span class="sub-lbl">${esc(D.period)} · sem crédito auto</span></div>
+  <div class="sec-head full"><h2>Resumo Anual (YTD)</h2><span class="sub-lbl">${esc(periodLabel(D))} · sem crédito auto</span></div>
   <div class="metrics full">
     <div class="m"><span>Total acumulado</span><b>${eur(D.totalEx)}</b><i>com crédito auto: ${eur(totAll)}</i></div>
-    <div class="m"><span>Média mensal</span><b>${eur(avgM)}</b><i>${n} meses (${esc(D.period)})</i></div>
+    <div class="m"><span>Média mensal</span><b>${eur(avgM)}</b><i>${n} meses (${esc(periodLabel(D))})</i></div>
     <div class="m"><span>Melhor / Pior mês</span><b>${eur0(D.spendEx[loI])} / ${eur0(D.spendEx[hiI])}</b><i>mín. ${esc(M[loI])} · máx. ${esc(M[hiI])}</i></div>
     <div class="m"><span>Fixos vs Variáveis</span><b>${pct(fixPctY)} fixos</b><i>${eur(D.totalFixed)} fixos · ${eur(D.totalEx - D.totalFixed)} variáveis</i></div>
   </div>
@@ -558,7 +702,7 @@ function buildAnualHtml(D) {
 
   <div class="card">
     <div class="card-head"><h3>Top comerciantes do ano</h3><small>Maiores destinos de gasto</small></div>
-    ${table(['Comerciante', 'Total', 'Pag.', 'Média'], D.merchants.slice(0, 14).map((x) => [x[0], eur(x[1]), String(x[2]), eur(x[1] / x[2])]), ['w', 'n', 'n', 'n'])}
+    ${table(['Comerciante', 'Total', 'Pag.', 'Média'], D.merchants.slice(0, 14).map((x) => [x[0], eur(x[1]), String(x[2]), eur(avg(x[1], x[2]))]), ['w', 'n', 'n', 'n'])}
   </div>
 
   <div class="card">
@@ -578,9 +722,10 @@ function buildAnualHtml(D) {
 
 // ---------- Renderização: Separador 3 — FIXOS E SUBSCRIÇÕES ----------
 function buildFixosHtml(D) {
-  const M = D.months, n = M.length, B = D.subs, N = D.nos;
+  const M = D.months.map((_, i) => monthShortLabel(D, i)), n = D.months.length, B = D.subs, N = D.nos;
   const mo3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-  const baseMensal = r2((D.totalFixed / n) + (B ? B.porMesEstimado : 0) + (N ? N.mediaMensal : 0));
+  const baseMensal = fixedBaseMensal(D);
+  const rangeLbl = periodLabel(D);
 
   let subsHtml = '';
   if (B) {
@@ -604,7 +749,7 @@ function buildFixosHtml(D) {
     </div>
 
     <div class="card">
-      <div class="card-head"><h3>Subscrições por mês</h3><small>Total jan–nov: ${eur(B.total)} (${B.nPagamentos} pag.)</small></div>
+      <div class="card-head"><h3>Subscrições por mês</h3><small>Total ${esc(rangeLbl)}: ${eur(B.total)} (${B.nPagamentos} pag.)</small></div>
       ${stackedColumns(M, [B.mRevolut, B.mActivo], ['var(--g)', 'var(--sb)'], { names: ['Revolut', 'ActivoBank'], aria: 'Subscrições por mês', id: 'sbm' })}
       <div class="legend"><span><i style="background:var(--g)"></i>Revolut (${eur(B.totalRevolut)})</span><span><i style="background:var(--sb)"></i>ActivoBank (${eur(B.totalActivo)})</span></div>
     </div>`;
@@ -617,7 +762,7 @@ function buildFixosHtml(D) {
     <div class="card">
       <div class="card-head"><h3>NOS: internet e telemóvel</h3><small>Dia ${N.diaDebito} · ActivoBank · variação ${sgn(N.variacao)}</small></div>
       ${columns(M, N.m, hiN, { aria: 'NOS por mês', id: 'nosm', name: 'NOS' })}
-      <p class="note" style="margin-top:10px">Total jan–nov: <b>${eur(N.total)}</b> · Média por mês: <b>${eur(N.mediaMensal)}</b> (mediana ${eur(N.mediana)}). Máx. ${esc(M[hiN])} (${eur(N.m[hiN])}), mín. ${esc(M[loN])} (${eur(N.m[loN])}).${pd ? ` Fatura de ${esc(pd.mesFatura)} (${eur(pd.valor)}) debita em dezembro.` : ''}</p>
+      <p class="note" style="margin-top:10px">Total ${esc(rangeLbl)}: <b>${eur(N.total)}</b> · Média por mês: <b>${eur(N.mediaMensal)}</b> (mediana ${eur(N.mediana)}). Máx. ${esc(M[hiN])} (${eur(N.m[hiN])}), mín. ${esc(M[loN])} (${eur(N.m[loN])}).${pd ? ` Fatura de ${esc(pd.mesFatura)} (${eur(pd.valor)}) debita em dezembro.` : ''}</p>
     </div>`;
   }
 
@@ -635,7 +780,7 @@ function buildFixosHtml(D) {
   <div class="metrics full">
     <div class="m"><span>Custo fixo base / mês</span><b>${eur(baseMensal)}</b><i>anualizado: ${eur(baseMensal * 12)}/ano</i></div>
     ${B ? `<div class="m"><span>Subscrições ativas</span><b>${eur(B.porMesEstimado)}/mês</b><i>${B.nAtivas} ativas (mensais ${eur(B.mensalAtivo)} + anuais ${eur(B.anualMensalizado)})</i></div>` : ''}
-    ${N ? `<div class="m"><span>NOS · média por mês</span><b>${eur(N.mediaMensal)}</b><i>Total jan–nov ${eur(N.total)} · Dia ${N.diaDebito}</i></div>` : ''}
+    ${N ? `<div class="m"><span>NOS · média por mês</span><b>${eur(N.mediaMensal)}</b><i>Total ${esc(rangeLbl)} ${eur(N.total)} · Dia ${N.diaDebito}</i></div>` : ''}
     ${B ? `<div class="m"><span>Já gasto em subscrições</span><b>${eur(B.total)}</b><i>Revolut ${eur(B.totalRevolut)} + ActivoBank ${eur(B.totalActivo)}</i></div>` : ''}
   </div>
 
@@ -653,8 +798,7 @@ function buildFixosHtml(D) {
 
 // ---------- Renderização: Separador 4 — CONTAS E SERVIÇOS ----------
 function buildContasHtml(D) {
-  const M = D.months, n = M.length, acct = ST.acct;
-  const spend = M.map((_, i) => D.spendEx[i] + D.credit[i]);
+  const M = D.months.map((_, i) => monthShortLabel(D, i)), n = D.months.length, acct = ST.acct;
   const hasCf = !!(D.totalCoverflex > 0), hasVv = !!(D.totalViaVerde > 0), hasNos = !!(D.totalNos > 0), hasSb = !!(D.totalSubsAb > 0);
 
   let body = '';
@@ -671,7 +815,7 @@ function buildContasHtml(D) {
       <div class="card-head"><h3>Detalhe mensal por conta</h3><small>Total = Revolut + Coverflex + Outro + Via Verde + NOS + Subs ActivoBank</small></div>
       ${table(
         ['Mês', 'Total', 'Revolut', ...(hasCf ? ['Coverflex'] : []), 'Outro', ...(hasVv ? ['Via Verde'] : []), ...(hasNos ? ['NOS'] : []), ...(hasSb ? ['Subs ActivoBank'] : []), 'Pag.'],
-        M.map((m, i) => [m, eur(spend[i]), eur(D.spendRev[i]), ...(hasCf ? [eur(D.spendCoverflex[i])] : []), eur(D.spendOther[i]), ...(hasVv ? [eur(D.spendViaVerde[i])] : []), ...(hasNos ? [eur(D.spendNos[i])] : []), ...(hasSb ? [eur(D.spendSubsAb[i])] : []), String(D.nPay[i])]),
+        M.map((m, i) => [m, eur(D.spendEx[i]), eur(D.spendRev[i]), ...(hasCf ? [eur(D.spendCoverflex[i])] : []), eur(D.spendOther[i]), ...(hasVv ? [eur(D.spendViaVerde[i])] : []), ...(hasNos ? [eur(D.spendNos[i])] : []), ...(hasSb ? [eur(D.spendSubsAb[i])] : []), String(D.nPay[i])]),
         ['', 'n', 'n', ...(hasCf ? ['n'] : []), 'n', ...(hasVv ? ['n'] : []), ...(hasNos ? ['n'] : []), ...(hasSb ? ['n'] : []), 'n']
       )}
       <p class="note" style="margin-top:10px">${esc(D.creditNote)}</p>
@@ -685,19 +829,19 @@ function buildContasHtml(D) {
         return [dd + '/' + mm, r[1] + (r[3] === 'in' ? ' (carregamento)' : ''), r[3] === 'in' ? sgn(r[2]) : eur(r[2])];
       });
       return `<div class="card">
-        <div class="card-head"><h3>${esc(dec.title || 'Mês em curso')}</h3><small>Fora dos totais jan–nov · já incluído no saldo atual</small></div>
+        <div class="card-head"><h3>${esc(dec.title || 'Mês em curso')}</h3><small>Fora dos totais ${esc(periodLabel(D))} · já incluído no saldo atual</small></div>
         ${table(['Data', 'Movimento', 'Valor'], rows, ['', 'w', 'n'])}
       </div>`;
     })() : '';
     body = `
     <div class="metrics full">
       <div class="m"><span>Entrou (subsídio)</span><b>${eur(F.inTotal)}</b><i>${F.inCount} carregamentos (não é gasto)</i></div>
-      <div class="m"><span>Saiu (despesas)</span><b>${eur(F.outTotal)}</b><i>${F.outCount} pagamentos, média ${eur(F.outTotal / F.outCount)}</i></div>
+      <div class="m"><span>Saiu (despesas)</span><b>${eur(F.outTotal)}</b><i>${F.outCount} pagamentos, média ${eur(avg(F.outTotal, F.outCount))}</i></div>
       <div class="m"><span>Saldo atual</span><b>${eur(F.balance)}</b><i>o que o Coverflex mostra</i></div>
       <div class="m"><span>Já nas faturas Continente</span><b>${eur(F.matTotal)}</b><i>${F.matCount} pagamentos, contam 1 vez</i></div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>Entrou vs Saiu por mês</h3><small>Diferença jan–nov: ${sgn(r2(F.inTotal - F.outTotal))}</small></div>
+      <div class="card-head"><h3>Entrou vs Saiu por mês</h3><small>Diferença ${esc(periodLabel(D))}: ${sgn(r2(F.inTotal - F.outTotal))}</small></div>
       ${pairColumns(M, [F.inM, F.outM], ['var(--g)', 'var(--cf)'], { names: ['Entrou', 'Saiu'], net, aria: 'Coverflex entrou e saiu por mês', id: 'cfm' })}
       <div class="legend"><span><i style="background:var(--g)"></i>Entrou</span><span><i style="background:var(--cf)"></i>Saiu</span></div>
     </div>
@@ -719,7 +863,7 @@ function buildContasHtml(D) {
     body = `
     <div class="metrics full">
       <div class="m"><span>Total Continente</span><b>${eur(grand)}</b><i>Revolut + Coverflex + Outro</i></div>
-      <div class="m"><span>Revolut</span><b>${eur(rt)}</b><i>${rn} compras, média ${eur(rt / rn)}</i></div>
+      <div class="m"><span>Revolut</span><b>${eur(rt)}</b><i>${rn} compras, média ${eur(avg(rt, rn))}</i></div>
       <div class="m"><span>Coverflex</span><b>${eur(cfA)}</b><i>${cfC} pagamentos (cartão refeição)</i></div>
       <div class="m"><span>Outro cartão</span><b>${eur(unA)}</b><i>${unN} faturas (entra nos totais)</i></div>
     </div>
@@ -742,7 +886,7 @@ function buildContasHtml(D) {
     const sp = V.setembro, pd = V.pendente;
     body = `
     <div class="metrics full">
-      <div class="m"><span>Total jan–nov</span><b>${eur(V.total)}</b><i>${V.nLinhas} passagens, parques e carregamentos</i></div>
+      <div class="m"><span>Total ${esc(periodLabel(D))}</span><b>${eur(V.total)}</b><i>${V.nLinhas} passagens, parques e carregamentos</i></div>
       <div class="m"><span>Média por mês</span><b>${eur(V.mediaMensal)}</b><i>${n} meses, mês do débito (ActivoBank)</i></div>
       <div class="m"><span>Portagens</span><b>${eur(tp['Portagens'])}</b><i>${pct(tp['Portagens'] / V.total * 100)} do total</i></div>
       <div class="m"><span>Carregamento elétrico</span><b>${eur(tp['Carregamento elétrico'])}</b><i>${pct(tp['Carregamento elétrico'] / V.total * 100)} (${V.debitosDiretos} débitos diretos)</i></div>
@@ -754,7 +898,7 @@ function buildContasHtml(D) {
     </div>
     <div class="card">
       <div class="card-head"><h3>Portagens mais frequentes</h3><small>Ida e volta juntas</small></div>
-      ${table(['Lanço', 'Vezes', 'Total', 'Cada'], V.lancos.slice(0, 6).map((l) => [l.lanco, String(l.n), eur(l.total), eur(l.total / l.n)]), ['w', 'n', 'n', 'n'])}
+      ${table(['Lanço', 'Vezes', 'Total', 'Cada'], V.lancos.slice(0, 6).map((l) => [l.lanco, String(l.n), eur(l.total), eur(avg(l.total, l.n))]), ['w', 'n', 'n', 'n'])}
     </div>
     <div class="card">
       <div class="card-head"><h3>Tabela mensal Via Verde</h3><small>Coincide com extrato ActivoBank</small></div>
@@ -782,8 +926,8 @@ function buildContasHtml(D) {
 // ---------- Plano de poupança (meta 25 000 € em dez 2027) ----------
 const SAV_GOAL = 25000, SAV_GOAL_Y = 2027, SAV_GOAL_M = 11, SAV_BASE = 1000;
 function savingsPlan(D) {
-  const M = D.months, n = M.length, y = Number((String(D.period).match(/(\d{4})/) || [0, 2026])[1]);
-  const left = Math.max(1, (SAV_GOAL_Y - y) * 12 + (SAV_GOAL_M - (n - 1)));
+  const M = D.months, n = M.length, last = monthYM(D, n - 1);
+  const left = Math.max(1, (SAV_GOAL_Y - last.year) * 12 + (SAV_GOAL_M - last.month));
   const net = M.map((_, i) => r2(D.savDep[i] - D.savWd[i]));
   const bal = D.savBal[n - 1], falta = Math.max(0, r2(SAV_GOAL - bal)), need = r2(falta / left);
   const ci = (D.credit || []).findIndex((v) => v > 0);
@@ -800,23 +944,29 @@ function _planChart(D, p) {
   const W = CHW, H = chartH(W) + 20, pl = 8, pr = 8, pt = 24, pb = 26, tot = p.n + p.left, bw = (W - pl - pr) / tot;
   const max = SAV_GOAL * 1.08, Y = (v) => H - pb - (v / max) * (H - pt - pb), X = (i) => pl + i * bw + bw / 2;
   const mo = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  const start = monthYM(D, 0);
   let o = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="Saldo de poupança e trajetória até 25 000 €">`;
   o += `<line x1="${pl}" x2="${W - pr}" y1="${Y(SAV_GOAL).toFixed(1)}" y2="${Y(SAV_GOAL).toFixed(1)}" stroke="var(--good)" stroke-width="1" stroke-dasharray="2 3" opacity=".6"/>`;
   o += `<text x="${pl + 2}" y="${(Y(SAV_GOAL) - 4).toFixed(1)}" font-size="9.5" font-weight="700" fill="var(--good)">Meta 25 000 €</text>`;
   for (let i = 0; i < p.n; i++) {
     const v = D.savBal[i], x = pl + i * bw + bw * .15, w = bw * .7, ex = p.ci >= 0 && i >= p.ci - 2 && i <= p.ci;
     o += `<rect class="c-seg" data-g="pl-${i}" x="${x.toFixed(1)}" y="${Y(v).toFixed(1)}" width="${w.toFixed(1)}" height="${(H - pb - Y(v)).toFixed(1)}" rx="2" fill="${ex ? 'var(--credit)' : 'var(--g)'}"/>`;
-    o += `<rect class="c-hit" data-g="pl-${i}" data-title="${esc(D.months[i])} 2026" data-rows="${esc('Reforçado::' + eur(D.savDep[i]) + '||Levantado::' + eur(D.savWd[i]) + '||Líquido::' + sgn(p.net[i]) + '||Saldo::' + eur(v))}" tabindex="0" role="button" x="${(pl + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
+    o += `<rect class="c-hit" data-g="pl-${i}" data-title="${esc(monthFullLabel(D, i))}" data-rows="${esc('Reforçado::' + eur(D.savDep[i]) + '||Levantado::' + eur(D.savWd[i]) + '||Líquido::' + sgn(p.net[i]) + '||Saldo::' + eur(v))}" tabindex="0" role="button" x="${(pl + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>`;
   }
   const x0 = X(p.n - 1), y0 = Y(p.bal), x1 = X(tot - 1);
   o += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${Y(SAV_GOAL).toFixed(1)}" stroke="var(--good)" stroke-width="2.2" stroke-dasharray="6 4"/>`;
   o += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${Y(p.projBase).toFixed(1)}" stroke="var(--cf)" stroke-width="1.6" stroke-dasharray="3 3"/>`;
   o += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${Y(p.projRecent).toFixed(1)}" stroke="var(--bad)" stroke-width="1.6" stroke-dasharray="3 3"/>`;
+  const yearMarks = [];
   for (let i = 0; i < tot; i++) {
-    const mi = i % 12; if (tot > 16 && i % 2 && i !== tot - 1) continue;
-    o += `<text x="${X(i).toFixed(1)}" y="${H - 11}" font-size="9.5" text-anchor="middle" fill="${i < p.n ? 'var(--mut)' : 'var(--line2)'}">${mo[mi]}</text>`;
+    const ym = addMonths(start, i);
+    if (tot > 16 && i % 2 && i !== tot - 1) { if (ym.month === 0 || i === 0) yearMarks.push([i, ym.year]); continue; }
+    o += `<text x="${X(i).toFixed(1)}" y="${H - 11}" font-size="9.5" text-anchor="middle" fill="${i < p.n ? 'var(--mut)' : 'var(--line2)'}">${mo[ym.month]}</text>`;
+    if (ym.month === 0 || i === 0) yearMarks.push([i, ym.year]);
   }
-  o += `<text x="${X(0).toFixed(1)}" y="${H - 1}" font-size="8.5" fill="var(--mut)">2026</text><text x="${X(12).toFixed(1)}" y="${H - 1}" font-size="8.5" fill="var(--mut)">2027</text>`;
+  yearMarks.forEach(([i, year]) => {
+    o += `<text x="${X(i).toFixed(1)}" y="${H - 1}" font-size="8.5" fill="var(--mut)">${year}</text>`;
+  });
   return o + '</svg>';
 }
 function buildPlanoHtml(D) {
@@ -855,15 +1005,24 @@ function buildPlanoHtml(D) {
 }
 
 // ---------- Renderização: Separador 5 — ONDE POUPAR ----------
+function trendWindow(n) {
+  if (n >= 6) return { last: 3, prevEnd: n - 3 };
+  if (n >= 4) return { last: 2, prevEnd: n - 2 };
+  if (n >= 2) return { last: 1, prevEnd: n - 1 };
+  return null;
+}
 function buildPouparHtml(D) {
   const V = D.save, M = D.months, n = M.length;
-  // Tendências dos últimos 3 meses (Set-Nov) vs primeiros meses (Jan-Ago)
-  const trends = D.heatRows.map((name, i) => {
+  const tw = trendWindow(n);
+  const trends = tw ? D.heatRows.map((name, i) => {
     const vals = D.heatVals[i];
-    const last3 = sum(vals.slice(-3)) / 3;
-    const prev = sum(vals.slice(0, Math.max(1, n - 3))) / Math.max(1, n - 3);
+    const last3 = avg(sum(vals.slice(-tw.last)), tw.last);
+    const prev = avg(sum(vals.slice(0, tw.prevEnd)), tw.prevEnd);
     return { name, last3: r2(last3), prev: r2(prev), diff: r2(last3 - prev) };
-  }).sort((a, b) => b.diff - a.diff);
+  }).sort((a, b) => b.diff - a.diff) : [];
+  const trendHead = tw
+    ? (`Média ${esc(monthShortLabel(D, n - tw.last))}–${esc(monthShortLabel(D, n - 1))} vs ${esc(monthShortLabel(D, 0))}–${esc(monthShortLabel(D, tw.prevEnd - 1))}`)
+    : 'Ainda não há meses suficientes para comparar tendências';
 
   const weTot = D.wdSpend[5] + D.wdSpend[6], cardTot = sum(D.wdSpend), wePct = weTot / (cardTot || 1) * 100;
 
@@ -874,16 +1033,16 @@ function buildPouparHtml(D) {
     <div class="m"><span>Potencial anual estimado</span><b>${eur(V.total)}</b><i>soma de hipóteses realistas</i></div>
     <div class="m"><span>Fácil (cortes diretos)</span><b>${eur(V.easy)}</b><i>${V.items.filter((i) => i.kind === 'fácil').length} subscrições ou alugueres</i></div>
     <div class="m"><span>Hábitos (teto mensal)</span><b>${eur(V.habit)}</b><i>${V.items.filter((i) => i.kind === 'hábitos').length} ajustes de ritmo</i></div>
-    <div class="m"><span>Por mês, se avançar tudo</span><b>${eur(V.total / 12)}</b><i>família de 4, jan–nov 2026</i></div>
+    <div class="m"><span>Por mês, se avançar tudo</span><b>${eur(V.total / 12)}</b><i>família de 4, ${esc(periodLabel(D))}</i></div>
   </div>` : ''}
 
   <div class="card">
-    <div class="card-head"><h3>Tendências dos últimos 3 meses</h3><small>Média ${esc(M[n - 3])}–${esc(M[n - 1])} vs ${esc(M[0])}–${esc(M[n - 4])}</small></div>
+    <div class="card-head"><h3>${tw && tw.last === 3 ? 'Tendências dos últimos 3 meses' : 'Tendências recentes'}</h3><small>${trendHead}</small></div>
     <div class="drv-list">
-      ${trends.slice(0, 6).map((t) => `<div class="drv-item">
+      ${trends.length ? trends.slice(0, 6).map((t) => `<div class="drv-item">
         <div class="drv-info"><div class="drv-title">${esc(t.name)}</div><div class="drv-sub">${eur(t.last3)}/mês (antes ${eur(t.prev)}/mês)</div></div>
         <div class="drv-val">${deltaBadge(t.last3, t.prev, { round: true })}</div>
-      </div>`).join('')}
+      </div>`).join('') : '<p class="note">Quando houver pelo menos dois meses, a comparação aparece aqui.</p>'}
     </div>
   </div>
 
@@ -902,7 +1061,7 @@ function buildPouparHtml(D) {
 
   <div class="card">
     <div class="card-head"><h3>Ritmo ao longo do mês</h3><small>Total vs só cartão por semana</small></div>
-    ${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(D.bucketAll[i] / D.bucketDays[i]), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}
+    ${table(['Dia do mês', 'Total', 'Por dia', 'Só cartão'], D.bucketLabels.map((b, i) => [b, eur(D.bucketAll[i]), eur(avg(D.bucketAll[i], D.bucketDays[i])), eur(D.bucketCard[i])]), ['', 'n', 'n', 'n'])}
   </div>
 
   <details class="acc full">
@@ -920,6 +1079,7 @@ function buildPouparHtml(D) {
 
 // ---------- Renderização Principal e Navegação ----------
 function render(D) {
+  inferMonthSeries(D);
   CUR_D = D;
   ST.monthIdx = D.months.length - 1;
   ST.tab = 'mensal';
@@ -1110,13 +1270,38 @@ async function openReport(D) {
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutPage);
   syncThemeButtons();
   updateBioUi();
+  scheduleBioLock();
 }
 
-async function lockAgain() {
+function wipeSecrets() {
   hideChartTip();
+  const tip = $('chart-tip');
+  if (tip) { tip.innerHTML = ''; tip.hidden = true; }
+  chartReg.clear();
+  chartSeq = 0;
+  if (MEM_RAW) { try { MEM_RAW.fill(0); } catch (e) {} }
+  MEM_RAW = null;
+  CUR_D = null;
+}
+function announceLock() {
+  try { localStorage.setItem('report-lock', String(Date.now())); } catch (e) {}
+  try { LOCK_BUS && LOCK_BUS.postMessage({ t: 'lock' }); } catch (e) {}
+}
+let bioLockTimer = 0;
+function scheduleBioLock() {
+  clearTimeout(bioLockTimer);
+  if (!BIO || !$('app') || $('app').hidden) return;
+  const wait = Math.max(250, bioUnlockedUntil - Date.now());
+  bioLockTimer = setTimeout(() => {
+    if (BIO && $('app') && !$('app').hidden && Date.now() >= bioUnlockedUntil) lockForBio();
+    else scheduleBioLock();
+  }, wait);
+}
+
+async function lockAgain(fromRemote) {
+  wipeSecrets();
   await deleteSessionKey();
   await clearBioGrace();
-  MEM_RAW = null; CUR_D = null;
   const app = $('app');
   app.hidden = true;
   app.innerHTML = '';
@@ -1130,6 +1315,7 @@ async function lockAgain() {
   window.scrollTo(0, 0);
   syncThemeButtons();
   await applyLockMode(!!BIO);
+  if (!fromRemote) announceLock();
 }
 
 function showLock() {
@@ -1147,18 +1333,21 @@ function showLock() {
 $('f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const b = $('go'), er = $('err'); b.disabled = true; b.textContent = 'A abrir…'; er.hidden = true;
+  const wantBioEarly = !BIO && BIO_AVAIL && $('bio-opt-cb') && $('bio-opt-cb').checked;
+  const credP = wantBioEarly ? startBioCreate() : null;
   try {
     const j = await loadEnc();
     let out;
     try { out = await deriveAndDecrypt($('pw').value, j); } catch (x) { er.textContent = 'Palavra-passe errada.'; er.hidden = false; return; }
+    const saltHex = hex(b64(j.salt));
+    if (BIO && BIO.saltHex !== saltHex) await forgetStaleBio();
     await rememberKey(out.key);
-    if (BIO) await saveBioGrace(out.key, hex(b64(j.salt)));
+    if (BIO) await saveBioGrace(out.key, saltHex);
     else try { await saveSessionKey(await nonExtractable(out.key)); } catch (x) {}
-    const fromPw = true;
     await openReport(out.D);
-    const wantBio = fromPw && !BIO && BIO_AVAIL && $('bio-opt-cb') && $('bio-opt-cb').checked;
-    if (wantBio) { await enableBio(); if (BIO) await saveBioGrace(out.key, hex(b64(j.salt))); else maybeShowBioBanner(); }
-    else if (fromPw) maybeShowBioBanner();
+    const wantBio = !BIO && BIO_AVAIL && $('bio-opt-cb') && $('bio-opt-cb').checked;
+    if (wantBio) { await enableBio(credP); if (BIO) await saveBioGrace(out.key, saltHex); else maybeShowBioBanner(); }
+    else maybeShowBioBanner();
   } catch (x) { er.textContent = 'Não consegui carregar os dados. Tenta de novo.'; er.hidden = false; }
   finally { b.disabled = false; b.textContent = 'Abrir'; }
 });
@@ -1168,6 +1357,10 @@ function hideChartTip() {
   const tip = $('chart-tip');
   if (tip) tip.hidden = true;
   document.querySelectorAll('.c-on').forEach((el) => el.classList.remove('c-on'));
+}
+function clearChartTip() {
+  const tip = $('chart-tip');
+  if (tip) { tip.innerHTML = ''; tip.hidden = true; }
 }
 function showChartTip(hit) {
   let tip = $('chart-tip');
@@ -1267,7 +1460,9 @@ syncThemeButtons();
 // ---------- Service Worker ----------
 if ('serviceWorker' in navigator) {
   let reloading = false;
+  let hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) { hadController = true; return; }
     if (reloading) return;
     reloading = true;
     location.reload();
@@ -1288,19 +1483,42 @@ if ('serviceWorker' in navigator) {
   if (BIO) {   // Face ID ativo: abre sozinho só dentro de 1 h desde o último desbloqueio
     try {
       const j = await loadEnc();
+      if (BIO.saltHex !== hex(b64(j.salt))) {
+        await forgetStaleBio();
+        showLock();
+        setLockErr('A chave dos dados mudou. Entra com a password e volta a ativar o ' + BIO_NAME + '.');
+        return;
+      }
       const k = await loadBioGrace(j);
       if (k) { const D = await decryptWithKey(k, j); await rememberKey(k); await openReport(D); return; }
-    } catch (e) { await clearBioGrace(); }
-    showLock(); await applyLockMode(true); return;
+    } catch (e) {
+      if (isNetErr(e)) {
+        showLock();
+        setLockErr('Não consegui carregar os dados. Tenta de novo.');
+        await applyLockMode(!!BIO);
+        return;
+      }
+      await clearBioGrace();
+    }
+    showLock(); await applyLockMode(!!BIO); return;
   }
   try {
     const key = await loadSessionKey();
     if (key) {
-      const D = await decryptWithKey(key, await loadEnc());
-      await openReport(D);
-      return;
+      let j;
+      try { j = await loadEnc(); }
+      catch (e) {
+        showLock();
+        setLockErr('Não consegui carregar os dados. Tenta de novo.');
+        return;
+      }
+      try {
+        const D = await decryptWithKey(key, j);
+        await openReport(D);
+        return;
+      } catch (e) { await deleteSessionKey(); }
     }
-  } catch (e) { await deleteSessionKey(); }
+  } catch (e) {}
   showLock();
 })();
 
@@ -1365,17 +1583,32 @@ async function bioGet(credId, prfSalt) {
   finally { biometricInProgress = false; bioGraceUntil = Date.now() + 1200; hiddenAt = 0; }
 }
 
-async function enableBio() {
-  if (!(BIO_AVAIL || window.PublicKeyCredential)) return;
-  const j = await loadEnc();
+function bioCreateOptions() {
+  return {
+    challenge: rnd(32), rp: { id: location.hostname, name: 'Relatório Financeiro' },
+    user: { id: rnd(16), name: 'relatorio', displayName: 'Relatório Financeiro' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+    extensions: { prf: {} }, timeout: 60000
+  };
+}
+function startBioCreate() {
   biometricInProgress = true;
+  return navigator.credentials.create({ publicKey: bioCreateOptions() });
+}
+async function forgetStaleBio() {
+  try { await idbDel(BIO_STORE, 'cfg'); } catch (e) {}
+  BIO = null;
+  await clearBioGrace();
+  updateBioUi();
+}
+async function enableBio(preCreated) {
+  if (!(BIO_AVAIL || window.PublicKeyCredential)) return;
+  // credentials.create tem de arrancar ainda no gesto do utilizador (iOS Safari).
+  const credP = preCreated || startBioCreate();
   try {
-    const cred = await navigator.credentials.create({ publicKey: {
-      challenge: rnd(32), rp: { id: location.hostname, name: 'Relatório Financeiro' },
-      user: { id: rnd(16), name: 'relatorio', displayName: 'Relatório Financeiro' },
-      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
-      extensions: { prf: {} }, timeout: 60000 } });
+    const cred = await credP;
+    const j = ENC_JSON || await loadEnc();
     if (!cred) throw new Error('nocred');
     const credId = btoa(String.fromCharCode(...new Uint8Array(cred.rawId)));
     const prfOn = !!(cred.getClientExtensionResults().prf && cred.getClientExtensionResults().prf.enabled);
@@ -1392,8 +1625,13 @@ async function enableBio() {
         cfg = { mode: 'prf', credId, wrappedKey: btoa(String.fromCharCode(...new Uint8Array(wrapped))), iv: btoa(String.fromCharCode(...iv)), prfSalt: btoa(String.fromCharCode(...prfSalt)), saltHex: hex(b64(j.salt)) };
       }
     }
+    if (!cfg && prfOn) {
+      alert('Este dispositivo anunciou PRF, mas não foi possível embrulhar a chave. Tenta ativar o ' + BIO_NAME + ' outra vez.');
+      return;
+    }
     if (!cfg) {
-      // Fallback: portão biométrico + chave não exportável guardada neste dispositivo
+      // Fallback sem PRF: portão biométrico + chave não extraível neste dispositivo.
+      // Qualquer script na mesma origem github.io poderia usar essa chave; ver README.
       let k = null;
       if (MEM_RAW) k = await crypto.subtle.importKey('raw', MEM_RAW, 'AES-GCM', false, ['decrypt']);
       else k = await loadSessionKey();
@@ -1427,7 +1665,12 @@ async function unlockBio() {
   const btn = $('bio-go'); btn.disabled = true; setLockErr('');
   try {
     const j = await loadEnc();
-    if (hex(b64(j.salt)) !== BIO.saltHex) { setLockErr('A chave dos dados mudou. Entra com a password e volta a ativar o ' + BIO_NAME + '.'); await applyLockMode(false); return; }
+    if (hex(b64(j.salt)) !== BIO.saltHex) {
+      await forgetStaleBio();
+      setLockErr('A chave dos dados mudou. Entra com a password e volta a ativar o ' + BIO_NAME + '.');
+      await applyLockMode(false, true);
+      return;
+    }
     let asr;
     try { asr = await bioGet(BIO.credId, BIO.mode === 'prf' ? BIO.prfSalt : null); } catch (e) { asr = null; }
     if (!asr) { setLockErr(BIO_NAME + ' cancelado. Tenta novamente ou usa a password.'); return; }
@@ -1452,8 +1695,7 @@ async function unlockBio() {
 function lockForBio() {
   if (!BIO || $('app').hidden) return;
   clearBioGrace();
-  hideChartTip();
-  MEM_RAW = null; CUR_D = null;
+  wipeSecrets();
   const app = $('app'); app.hidden = true; app.innerHTML = '';
   document.body.classList.remove('is-open');
   const lock = $('lock'); lock.hidden = false; lock.removeAttribute('aria-hidden');
@@ -1504,5 +1746,10 @@ document.addEventListener('click', async (e) => {
   else if (t.id === 'bio-sheet-b') { if (sheetMode === 'menu') { sheetMode = 'disable'; $('bio-sheet-title').textContent = 'Desativar ' + BIO_NAME; $('bio-sheet-txt').textContent = 'Voltas a entrar com a password e a sessão de 30 dias.'; B_relabel(); } else if (sheetMode === 'disable') { $('bio-sheet').hidden = true; disableBio(); } }
   else if (t.id === 'bio-banner-yes') { enableBio(); }
   else if (t.id === 'bio-banner-no') { hideBioBanner(); try { localStorage.setItem('bio-banner-dismissed', '1'); } catch (x) {} }
+});
+const LOCK_BUS = ('BroadcastChannel' in window) ? new BroadcastChannel('report-conta') : null;
+if (LOCK_BUS) LOCK_BUS.onmessage = (ev) => { if (ev && ev.data && ev.data.t === 'lock' && document.body.classList.contains('is-open')) lockAgain(true); };
+addEventListener('storage', (e) => {
+  if (e.key === 'report-lock' && document.body.classList.contains('is-open')) lockAgain(true);
 });
 detectBio();
