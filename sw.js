@@ -1,5 +1,20 @@
-const V = 'report-shell-v10.2.1';
-const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'data.enc.json'];
+const V = 'report-shell-v10.3.0';
+const CACHE_PREFIX = 'report-shell-';
+const SHELL = ['./', 'index.html', 'boot.js', 'app.js', 'style.css', 'manifest.json', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'data.enc.json'];
+
+function scopeBase() {
+  return new URL(self.registration.scope);
+}
+function inScope(url) {
+  const s = scopeBase();
+  return url.origin === s.origin && (url.pathname === s.pathname || url.pathname.startsWith(s.pathname));
+}
+function isAppNavigation(url) {
+  if (!inScope(url)) return false;
+  const s = scopeBase();
+  const indexPath = new URL('index.html', s).pathname;
+  return url.pathname === s.pathname || url.pathname === indexPath || url.pathname === s.pathname.replace(/\/$/, '');
+}
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
@@ -16,11 +31,8 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k !== V).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== V).map((k) => caches.delete(k)));
     await self.clients.claim();
-    // Força um reload nos clientes já abertos (incluindo a PWA em v8, que ainda não escuta controllerchange).
-    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    await Promise.all(windows.map((c) => c.url && c.navigate(c.url).catch(() => {})));
   })());
 });
 
@@ -28,10 +40,10 @@ self.addEventListener('fetch', (e) => {
   const r = e.request;
   if (r.method !== 'GET') return;
   const u = new URL(r.url);
-  if (u.origin !== location.origin) return;
-  const isData = u.pathname.endsWith('data.enc.json');
-  const isManifest = u.pathname.endsWith('manifest.json');
-  const isNav = r.mode === 'navigate' || /\/$|\/index\.html$/.test(u.pathname);
+  if (!inScope(u)) return;
+  const isData = /(?:^|\/)data\.enc\.json$/.test(u.pathname);
+  const isManifest = /(?:^|\/)manifest\.json$/.test(u.pathname);
+  const isNav = r.mode === 'navigate' && isAppNavigation(u);
   e.respondWith((async () => {
     const c = await caches.open(V);
     const fromNet = async () => {
@@ -51,17 +63,29 @@ self.addEventListener('fetch', (e) => {
       if (isNav) return (await c.match('index.html')) || (await c.match('./'));
       return undefined;
     };
-    if (isData || isNav || isManifest) {
-      // manifest sempre da rede (Chrome lê-o para atualizar a WebAPK); cache só offline.
-      try { return await fromNet(); } catch (err) {
+    const fromNetOrCache = async () => {
+      try {
+        const res = await fromNet();
+        if (res && res.ok) return res;
+        const hit = await fromCache();
+        if (hit) return hit;
+        return res;
+      } catch (err) {
         const hit = await fromCache();
         if (hit) return hit;
         throw err;
       }
+    };
+    if (isData || isNav || isManifest) {
+      // Rede primeiro; em HTTP de erro ou falha de rede, usa a cópia em cache.
+      return fromNetOrCache();
     }
     const hit = await fromCache();
     const net = fromNet().catch(() => undefined);
-    if (hit) { net.then(() => {}); return hit; }
+    if (hit) {
+      e.waitUntil(net.then(() => {}));
+      return hit;
+    }
     const fresh = await net;
     if (fresh) return fresh;
     return (await c.match('index.html')) || (await c.match('./'));
