@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const APP_VER = 'v10.3.0';
+const APP_VER = 'v10.3.1';
 const NB = '\u00A0';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const finite = (n) => (Number.isFinite(n) ? n : 0);
@@ -762,7 +762,7 @@ function buildFixosHtml(D) {
     <div class="card">
       <div class="card-head"><h3>NOS: internet e telemóvel</h3><small>Dia ${N.diaDebito} · ActivoBank · variação ${sgn(N.variacao)}</small></div>
       ${columns(M, N.m, hiN, { aria: 'NOS por mês', id: 'nosm', name: 'NOS' })}
-      <p class="note" style="margin-top:10px">Total ${esc(rangeLbl)}: <b>${eur(N.total)}</b> · Média por mês: <b>${eur(N.mediaMensal)}</b> (mediana ${eur(N.mediana)}). Máx. ${esc(M[hiN])} (${eur(N.m[hiN])}), mín. ${esc(M[loN])} (${eur(N.m[loN])}).${pd ? ` Fatura de ${esc(pd.mesFatura)} (${eur(pd.valor)}) debita em dezembro.` : ''}</p>
+      <p class="note" style="margin-top:10px">Total ${esc(rangeLbl)}: <b>${eur(N.total)}</b> · Média por mês: <b>${eur(N.mediaMensal)}</b> (mediana ${eur(N.mediana)}). Máx. ${esc(M[hiN])} (${eur(N.m[hiN])}), mín. ${esc(M[loN])} (${eur(N.m[loN])}).${pd ? ` Fatura de ${esc(pd.mesFatura)} (${eur(pd.valor)}) debita a ${esc(pd.debito ? pd.debito.slice(8,10)+"/"+pd.debito.slice(5,7)+"/"+pd.debito.slice(0,4) : "")}.` : ''}</p>
     </div>`;
   }
 

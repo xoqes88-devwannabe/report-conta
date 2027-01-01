@@ -1,4 +1,4 @@
-const V = 'report-shell-v10.3.0';
+const V = 'report-shell-v10.3.1';
 const CACHE_PREFIX = 'report-shell-';
 const SHELL = ['./', 'index.html', 'boot.js', 'app.js', 'style.css', 'manifest.json', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'data.enc.json'];
 
